@@ -5,7 +5,7 @@
 //   PASSWORD   the login password, at least 10 characters
 //   LLM_KEY    an OpenRouter key. The login works without it
 
-const OPENROUTER_CHAT = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
 const SITE = PAGES + "/muellbot/";
 // Everything that's published, with a folder for each branch.
@@ -46,6 +46,9 @@ async function answer(pathname, request, env) {
 	if (pathname === "/chat/completions" && request.method === "POST") {
 		return askLLM(request, env);
 	}
+	if (pathname === "/key" && request.method === "GET") {
+		return showUsage(env);
+	}
 	return problem(404, "The Worker doesn't know this request.");
 }
 
@@ -66,7 +69,7 @@ async function askLLM(request, env) {
 	if (!key) {
 		return problem(500, "LLM_KEY is missing in the Worker.");
 	}
-	const reply = await fetch(OPENROUTER_CHAT, {
+	const reply = await fetch(OPENROUTER + "/chat/completions", {
 		method: "POST",
 		headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
 		body: await request.text(),
@@ -82,6 +85,25 @@ async function askLLM(request, env) {
 		status: reply.status,
 		headers: { "Content-Type": reply.headers.get("Content-Type") ?? "application/json" },
 	});
+}
+
+// What the key has spent, in dollars. "limit" is null when the key has none.
+async function showUsage(env) {
+	const key = (env.LLM_KEY ?? "").trim();
+	if (!key) {
+		return problem(500, "LLM_KEY is missing in the Worker.");
+	}
+	const reply = await fetch(OPENROUTER + "/key", { headers: { "Authorization": "Bearer " + key } });
+	if (reply.status === 401) {
+		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
+	}
+	if (!reply.ok) {
+		return problem(502, `OpenRouter sent back error ${reply.status} for the usage.`);
+	}
+	const { data } = await reply.json();
+	// Only these, because the answer has more about the key.
+	const { limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly } = data;
+	return Response.json({ limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly });
 }
 
 // The pages show what's in "worker" as it is.
