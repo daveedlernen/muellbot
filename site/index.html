@@ -24,6 +24,12 @@
 	.open #sidebar { display: flex; }
 	.open #shade { display: block; }
 	#new { flex: none; margin: 0 8px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #ededed; color: #141414; font-weight: 600; }
+	#selecting, #selectedActions { flex: none; display: flex; gap: 8px; padding: 0 8px; }
+	#selecting button, #selectedActions button { height: 44px; padding: 0 12px; border: 1px solid #484848; background: #2c2c2c; }
+	#selectedActions button { flex: 1; }
+	.tick { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0; padding: 0 12px; font-size: 16px; font-weight: 400; cursor: pointer; }
+	.tick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #ededed; }
+	.tick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	#chats { flex: 1; overflow-y: auto; margin: 0; padding: 2px; list-style: none; }
 	#chats li { border-radius: 10px; margin-bottom: 2px; }
 	#chats li.current { background: #2e2e2e; }
@@ -111,7 +117,9 @@
 
 <nav id="sidebar" aria-label="Sidebar">
 	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
+	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
 	<ul id="chats"></ul>
+	<div id="selectedActions"><button id="exportSelected"></button><button id="deleteSelected" class="delete"></button></div>
 	<div id="more">
 		<button id="openModels">Models</button>
 		<button id="openPrompts">Saved prompts</button>
@@ -182,8 +190,8 @@
 </div>
 
 <dialog id="confirm" aria-labelledby="question">
-	<p id="question">Are you sure you want to delete this chat?</p>
-	<div><button id="cancel" autofocus>Cancel</button><button id="delete" class="delete">Delete</button></div>
+	<p id="question"></p>
+	<div><button id="cancel" autofocus>Cancel</button><button id="sure"></button></div>
 </dialog>
 
 <script>
@@ -230,7 +238,8 @@
 	let screen = "chat";  // or "usage", "models", "prompts" or "edit". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
 	let menu = null;      // the id of the chat whose three dots are open
-	let deleting = null;  // the id of the chat that the dialog asks about
+	let selected = null;  // the ids of the ticked chats, or null when not selecting
+	let whenSure = null;  // what the dialog does after a yes
 	const waiting = new Set();   // ids of chats that wait for a reply
 	const errors = {};           // why the last request of a chat failed
 	let usage = null;            // what the Worker says about the key, or { error }
@@ -297,8 +306,27 @@
 	}
 
 	function showList(chats) {
+		if (!chats.length) {
+			selected = null;
+		}
+		// Another tab can have deleted a ticked chat.
+		selected = selected && new Set(chats.map(({ id }) => id).filter((id) => selected.has(id)));
+		showSelecting(chats.length);
 		get("chats").replaceChildren(...chats.map((chat) => {
 			const item = element("li", screen === "chat" && chat.id === current ? "current" : "", "");
+			if (selected) {
+				const row = element("label", "tick", "");
+				const box = document.createElement("input");
+				box.type = "checkbox";
+				box.checked = selected.has(chat.id);
+				box.addEventListener("change", () => {
+					selected[box.checked ? "add" : "delete"](chat.id);
+					showSelecting(chats.length);
+				});
+				row.append(box, element("span", "", chat.title));
+				item.append(row);
+				return item;
+			}
 			const row = element("div", "row", "");
 			const dots = button("dots", "", () => {
 				menu = menu === chat.id ? null : chat.id;
@@ -316,14 +344,57 @@
 				options.append(
 					button("export", "Export", () => download(chat.id)),
 					button("delete", "Delete", () => {
-						deleting = chat.id;
-						get("confirm").showModal();
+						confirm("Are you sure you want to delete this chat?", "Delete", () => remove([chat.id]));
 					}),
 				);
 				item.append(options);
 			}
 			return item;
 		}));
+	}
+
+	// The buttons above and below the list. "total" is how many chats there are.
+	function showSelecting(total) {
+		get("select").hidden = Boolean(selected) || !total;
+		get("selecting").hidden = !total;
+		get("selectAll").hidden = get("stopSelecting").hidden = get("selectedActions").hidden = !selected;
+		if (!selected) {
+			return;
+		}
+		get("selectAll").textContent = selected.size === total ? "Select none" : "Select all";
+		get("exportSelected").textContent = `Export (${selected.size})`;
+		get("deleteSelected").textContent = `Delete (${selected.size})`;
+		get("exportSelected").disabled = get("deleteSelected").disabled = !selected.size;
+	}
+
+	function count(chats) {
+		return chats === 1 ? "1 chat" : chats + " chats";
+	}
+
+	function confirm(question, yes, action) {
+		get("question").textContent = question;
+		get("sure").textContent = yes;
+		get("sure").className = yes === "Delete" ? "delete" : "";
+		whenSure = action;
+		get("confirm").showModal();
+	}
+
+	function remove(ids) {
+		save(load().filter((chat) => !ids.includes(chat.id)));
+		menu = null;
+		selected = null;
+		if (screen === "chat" && ids.includes(current)) {
+			const side = document.body.classList.contains("open");
+			open(null);
+			document.body.classList.toggle("open", side);
+		} else {
+			showList(load());
+		}
+	}
+
+	function closeSidebar() {
+		document.body.classList.remove("open");
+		selected = null;
 	}
 
 	function show() {
@@ -523,7 +594,7 @@
 	function goTo(name) {
 		screen = name;
 		menu = null;
-		document.body.classList.remove("open");
+		closeSidebar();
 		show();
 		get("scroller").scrollTop = 0;
 	}
@@ -623,7 +694,7 @@
 		screen = "chat";
 		current = id;
 		menu = null;
-		document.body.classList.remove("open");
+		closeSidebar();
 		get("problem").hidden = true;
 		get("message").value = "";
 		fitMessage();
@@ -734,15 +805,80 @@
 		if (!chat) {
 			return show();
 		}
-		// Without the characters that file names can't have.
-		const name = [...chat.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "")].slice(0, 80).join("").replace(/^[. ]+|[. ]+$/g, "");
-		const link = document.createElement("a");
-		link.href = URL.createObjectURL(new Blob([markdown(chat)], { type: "text/markdown" }));
-		link.download = (name || "chat") + ".md";
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+		saveFile(fileName(chat) + ".md", markdown(chat), "text/markdown");
 		menu = null;
 		showList(load());
+	}
+
+	// The title without the characters that file names can't have.
+	function fileName({ title }) {
+		return [...title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "")].slice(0, 80).join("").replace(/^[. ]+|[. ]+$/g, "") || "chat";
+	}
+
+	function saveFile(name, content, type) {
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(new Blob([content], { type }));
+		link.download = name;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+	}
+
+	function exportSelected() {
+		const chats = load().filter((chat) => selected?.has(chat.id));
+		if (!chats.length) {
+			return show();
+		}
+		if (chats.length === 1) {
+			return download(chats[0].id);
+		}
+		// Some systems don't tell capital letters apart in file names.
+		const taken = new Set();
+		const files = chats.map((chat) => {
+			const title = fileName(chat);
+			let name = title;
+			for (let number = 2; taken.has(name.toLowerCase()); number++) {
+				name = `${title} (${number})`;
+			}
+			taken.add(name.toLowerCase());
+			return { name: name + ".md", text: markdown(chat) };
+		});
+		saveFile(`muellbot-chats_${stamp(Date.now())}.zip`, zip(files), "application/zip");
+	}
+
+	// A zip file without compression: each file after a header, and then a list of them all.
+	function zip(files) {
+		const encoder = new TextEncoder();
+		// Every number in a zip is stored with its lowest byte first, in 2 or 4 bytes.
+		const bytes = (...fields) => Uint8Array.from(fields.flatMap(([size, number]) => Array.from({ length: size }, (_, i) => number >>> (8 * i) & 255)));
+		const now = new Date();
+		const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+		const day = now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate();
+		const parts = [];
+		const list = [];
+		let position = 0;
+		for (const file of files) {
+			const name = encoder.encode(file.name);
+			const text = encoder.encode(file.text);
+			// Version 2.0, names in UTF-8, no compression, time, day, checksum, size twice, length of the name.
+			const about = [[2, 20], [2, 0x800], [2, 0], [2, time], [2, day], [4, checksum(text)], [4, text.length], [4, text.length], [2, name.length], [2, 0]];
+			parts.push(bytes([4, 0x04034b50], ...about), name, text);
+			list.push(bytes([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, position]), name);
+			position += 30 + name.length + text.length;
+		}
+		const length = list.reduce((sum, part) => sum + part.length, 0);
+		return new Blob([...parts, ...list, bytes([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, length], [4, position], [2, 0])]);
+	}
+
+	// The CRC-32 that zip files use.
+	function checksum(data) {
+		let sum = -1;
+		for (const byte of data) {
+			sum ^= byte;
+			for (let bit = 0; bit < 8; bit++) {
+				sum = sum >>> 1 ^ (sum & 1 ? 0xedb88320 : 0);
+			}
+		}
+		return ~sum >>> 0;
 	}
 
 	// The message box grows with the text.
@@ -813,7 +949,10 @@
 		goTo(cameFrom);
 	});
 	get("menu").addEventListener("click", () => document.body.classList.add("open"));
-	get("shade").addEventListener("click", () => document.body.classList.remove("open"));
+	get("shade").addEventListener("click", () => {
+		closeSidebar();
+		showList(load());
+	});
 	get("new").addEventListener("click", () => open(null));
 	get("failed").lastChild.addEventListener("click", () => {
 		if (checkTokens()) {
@@ -871,18 +1010,29 @@
 		ask(current);
 	});
 	get("cancel").addEventListener("click", () => get("confirm").close());
-	get("delete").addEventListener("click", () => {
+	get("sure").addEventListener("click", () => {
 		get("confirm").close();
-		save(load().filter((chat) => chat.id !== deleting));
-		menu = null;
-		if (screen === "chat" && current === deleting) {
-			const side = document.body.classList.contains("open");
-			open(null);
-			document.body.classList.toggle("open", side);
-		} else {
-			showList(load());
-		}
+		whenSure();
 	});
+	get("select").addEventListener("click", () => {
+		selected = new Set();
+		menu = null;
+		showList(load());
+	});
+	get("stopSelecting").addEventListener("click", () => {
+		selected = null;
+		showList(load());
+	});
+	get("selectAll").addEventListener("click", () => {
+		const chats = load();
+		selected = new Set(selected.size < chats.length ? chats.map(({ id }) => id) : []);
+		showList(chats);
+	});
+	get("deleteSelected").addEventListener("click", () => {
+		const ids = [...selected];
+		confirm(`Are you sure you want to delete ${count(ids.length)}?`, "Delete", () => remove(ids));
+	});
+	get("exportSelected").addEventListener("click", () => confirm(`Export ${count(selected.size)}?`, "Export", exportSelected));
 	// Another tab changed the chats or the login.
 	addEventListener("storage", show);
 
