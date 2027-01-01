@@ -221,7 +221,8 @@
 	/* The start page, which is the new chat screen: the time in the middle, and the chat's settings in short rows above the message box. */
 	#setup { min-height: 100%; gap: 12px; }
 	#clockSpot { flex: 1; min-height: 140px; display: grid; place-items: center; }
-	#clock { margin: 0; font-size: 96px; line-height: 1; font-weight: 400; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+	#clockSpot { overflow: hidden; }
+	#clock { margin: 0; white-space: nowrap; font-size: 96px; line-height: 1; font-weight: 400; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 	#controls { display: flex; flex-direction: column; gap: 8px; }
 	#controls .line { display: flex; flex-wrap: wrap; gap: 8px; }
 	#controls .pick { flex: 1; height: 44px; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 0 0 10px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; font-size: 14px; font-weight: 400; cursor: pointer; }
@@ -580,7 +581,8 @@
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
 	// The start page's clock takes one of these Google Fonts at random each time the page opens.
-	const CLOCK_FONTS = ["Iosevka Charon Mono", "Kdam Thmor Pro", "Tomorrow", "Sankofa Display", "WDXL Lubrifont TC"];
+	const CLOCK_FONTS = ["Iosevka Charon Mono", "Kdam Thmor Pro", "Tomorrow", "Sankofa Display", "WDXL Lubrifont TC", "Boldonse", "Silkscreen", "Asimovian",
+		"IBM Plex Sans Thai Looped", "Iosevka Charon", "Iceland"];
 	// Promptlets are { id, title, text, on }, in the order the list shows them. on is whether they're in every chat.
 	const SAVED_PROMPTLETS = "muellbot_promptlets";
 	// The most a chat takes. The list itself can hold any number.
@@ -3305,7 +3307,20 @@
 		}
 		get("clock").dataset.font = font;
 		get("clock").style.fontFamily = `"${font}", system-ui, sans-serif`;
+		fitClock();
+		document.fonts?.load(`96px "${font}"`, "0123456789:").then(fitClock, () => {});
 	}
+
+	// Some of the fonts are very wide, so the time shrinks until it fits.
+	function fitClock() {
+		const clock = get("clock");
+		clock.style.fontSize = "";
+		const room = get("clockSpot").clientWidth;
+		if (room && clock.scrollWidth > room) {
+			clock.style.fontSize = Math.floor(parseFloat(getComputedStyle(clock).fontSize) * room / clock.scrollWidth) + "px";
+		}
+	}
+	addEventListener("resize", fitClock);
 	showClock();
 	setInterval(showClock, 1000);
 	get("sideBrand").addEventListener("click", () => open(null));
