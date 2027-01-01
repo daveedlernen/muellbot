@@ -52,7 +52,7 @@
 	select, #tokens, #chatTokens, #prompt, #name, #text, #search { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
 	select, #tokens, #chatTokens, #name, #search { height: 48px; padding: 0 12px; }
 	#prompt, #text { display: block; padding: 12px; resize: vertical; }
-	#keep { margin-top: 8px; }
+	#keep, #makeDefault { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
 	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
 	.buttons { display: flex; gap: 8px; }
@@ -127,7 +127,7 @@
 	</header>
 	<main id="scroller">
 		<div id="setup">
-			<div><label for="model">Model</label><select id="model" autocomplete="off"></select></div>
+			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><button id="makeDefault" class="plain">Make default</button></div>
 			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
 			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
@@ -208,6 +208,7 @@
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
 	const SAVED_MODELS = "muellbot_models";
+	const SAVED_DEFAULT = "muellbot_default_model";
 	const SAVED_TOKENS = "muellbot_max_tokens";
 	// What Max tokens starts on until a number has been used.
 	const FIRST_TOKENS = 8000;
@@ -253,6 +254,16 @@
 
 	function loadModels() {
 		return JSON.parse(localStorage.getItem(SAVED_MODELS)) ?? FIRST_MODELS;
+	}
+
+	// What new chats start with, as { id, effort }. It's the first model when none was made the default,
+	// or when that one was removed from the list.
+	function loadDefault() {
+		const models = loadModels();
+		const saved = JSON.parse(localStorage.getItem(SAVED_DEFAULT));
+		const model = models.find(({ id }) => id === saved?.id) ?? models[0];
+		const fits = model.id === saved?.id && model.efforts?.choices.includes(saved.effort);
+		return { id: model.id, effort: fits ? saved.effort : model.efforts?.start ?? "" };
 	}
 
 	// A removed model keeps its name in the chats that use it.
@@ -381,7 +392,14 @@
 		const efforts = loadModels().find(({ id }) => id === get("model").value).efforts;
 		get("effortPart").hidden = !efforts;
 		get("effort").replaceChildren(...(efforts?.choices ?? []).map((effort) => new Option(EFFORT_NAMES[effort] ?? effort, effort)));
-		get("effort").value = efforts?.start ?? "";
+		const usual = loadDefault();
+		get("effort").value = usual.id === get("model").value ? usual.effort : efforts?.start ?? "";
+		showMakeDefault();
+	}
+
+	function showMakeDefault() {
+		const { id, effort } = loadDefault();
+		get("makeDefault").hidden = id === get("model").value && effort === get("effort").value;
 	}
 
 	// Turns what OpenRouter says about a model's reasoning into its effort choices.
@@ -407,10 +425,12 @@
 	function showModels() {
 		const models = loadModels();
 		const picked = get("model").value;
-		get("model").replaceChildren(...models.map(({ id, name }) => new Option(name, id)));
+		get("model").replaceChildren(...models.map(({ id, name }) => new Option(id === loadDefault().id ? name + " (default)" : name, id)));
 		if (models.some(({ id }) => id === picked)) {
 			get("model").value = picked;
+			showMakeDefault();
 		} else {
+			get("model").value = loadDefault().id;
 			showEfforts();
 		}
 		get("list").replaceChildren(...models.map((model) => {
@@ -609,7 +629,7 @@
 		fitMessage();
 		if (!id) {
 			showModels();
-			get("model").selectedIndex = 0;
+			get("model").value = loadDefault().id;
 			showEfforts();
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("prompt").value = "";
@@ -733,6 +753,18 @@
 	}
 
 	get("model").addEventListener("change", showEfforts);
+	get("effort").addEventListener("change", showMakeDefault);
+	get("makeDefault").addEventListener("click", () => {
+		get("problem").hidden = true;
+		try {
+			localStorage.setItem(SAVED_DEFAULT, JSON.stringify({ id: get("model").value, effort: get("effort").value }));
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the default. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return;
+		}
+		showModels();
+	});
 	get("login").firstChild.href = WORKER;
 	get("openModels").addEventListener("click", () => {
 		get("search").value = "";
@@ -820,7 +852,7 @@
 					id,
 					title: text.replace(/\s+/g, " "),
 					model: get("model").value,
-					modelName: get("model").selectedOptions[0].text,
+					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
 					effort: get("effort").value || undefined,
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
