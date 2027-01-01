@@ -166,6 +166,14 @@
 	button.inline { padding: 0; border-radius: 4px; text-decoration: underline; color: #ededed; font-size: inherit; }
 	#back2 { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	.wideOnly { display: none; }
+	#sortRow { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+	#sortRow h2 { margin: 0; }
+	#sortPart { display: flex; align-items: center; gap: 10px; }
+	#sortPart .note { flex: none; }
+	#sorter { flex: 1; display: flex; gap: 4px; padding: 4px; border: 1px solid #3a3a3a; border-radius: 12px; background: #1f1f1f; }
+	#sorter button { flex: 1; height: 36px; border-radius: 8px; font-size: 15px; }
+	#sorter button[aria-pressed="true"] { background: #ededed; color: #141414; font-weight: 600; }
+	#models li.company { display: block; padding: 16px 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
 
 	/* The chat's settings stay under the header once the box at the top of the chat is scrolled past. */
 	#pinSpot { position: relative; height: 0; }
@@ -184,6 +192,9 @@
 	@media (min-width: 800px) {
 		#sidebar { position: static; flex: none; display: flex; width: 300px; }
 		.wideOnly { display: flex; }
+		#sortRow { flex-direction: row; align-items: center; gap: 16px; }
+		#sortRow h2 { flex: 1; }
+		#sorter { flex: none; width: 320px; }
 		.phoneOnly { display: none !important; }
 		.open #shade, #menu { display: none; }
 		header { padding-left: 16px; }
@@ -270,7 +281,10 @@
 			<p id="searchNote" role="status" hidden></p>
 			<div id="modelsFailed" hidden><p class="problem" role="alert"></p><button class="plain" style="margin-top: 8px">Try again</button></div>
 			<ul id="found"></ul>
-			<div><h2>Your models</h2><ul id="list"></ul></div>
+			<div>
+				<div id="sortRow"><h2>Your models</h2><div id="sortPart"><span class="note">Sort by</span><div id="sorter" role="group" aria-label="Sort your models"><button data-sort="price">Price</button><button data-sort="name">Name</button><button data-sort="company">Company</button></div></div></div>
+				<ul id="list"></ul>
+			</div>
 		</div>
 		<div id="prompts"></div>
 		<div id="settings">
@@ -438,6 +452,10 @@
 	const CHAT_TOKENS = 2000;
 	// How many of the newest replies the averages use.
 	const PAID_REPLIES = 20;
+	// How Models sorts your models: "price", "name" or "company".
+	const SAVED_SORT = "muellbot_model_sort";
+	// Makers whose names aren't just the start of the id with a capital.
+	const COMPANIES = { openai: "OpenAI", mistralai: "Mistral", deepseek: "DeepSeek", "meta-llama": "Meta", "x-ai": "xAI", qwen: "Qwen", moonshotai: "Moonshot AI", "z-ai": "Z.ai", minimax: "MiniMax" };
 	// How many voice models show before "Show all".
 	const FIRST_SPEAKERS = 8;
 	// These are in seconds. In a conversation, the message is sent after this much silence.
@@ -826,7 +844,20 @@
 			showEfforts();
 		}
 		showCostLine();
-		get("list").replaceChildren(...models.map((model) => {
+		const sort = ["price", "name", "company"].includes(localStorage.getItem(SAVED_SORT)) ? localStorage.getItem(SAVED_SORT) : "price";
+		for (const choice of document.querySelectorAll("#sorter button")) {
+			choice.setAttribute("aria-pressed", String(choice.dataset.sort === sort));
+		}
+		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+		const sorted = [...models].sort({
+			// Models without a price go last.
+			price: (a, b) => (chatDollars(a.id) ?? Infinity) - (chatDollars(b.id) ?? Infinity) || byName(a, b),
+			name: byName,
+			company: (a, b) => companyOf(a.id).localeCompare(companyOf(b.id), undefined, { sensitivity: "base" }) || byName(a, b),
+		}[sort]);
+		get("list").replaceChildren(...sorted.flatMap((model, i) => {
+			const heading = sort === "company" && companyOf(model.id) !== companyOf(sorted[i - 1]?.id ?? "")
+				? [element("li", "company", companyOf(model.id))] : [];
 			const item = element("li", "", "");
 			const opener = button("open", "", () => {
 				detailsOf = model.id;
@@ -838,7 +869,7 @@
 			opener.append(words);
 			opener.insertAdjacentHTML("beforeend", CHEVRON);
 			item.append(opener);
-			return item;
+			return [...heading, item];
 		}));
 		showFound();
 		showCostLine();
@@ -1819,6 +1850,32 @@
 		return { input: average(0), output: average(1), from: counted.length ? "counted" : "text" };
 	}
 
+	// What a reply with this model costs in dollars, or null without a price.
+	function chatDollars(id) {
+		const paid = paidReplies(id);
+		if (paid) {
+			return paid.average;
+		}
+		const pricing = allModels?.find((model) => model.id === id)?.pricing;
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!pricing || !(input >= 0 && output >= 0)) {
+			return null;
+		}
+		const usual = usualTokens();
+		return usual.input * input + usual.output * output;
+	}
+
+	// The model's maker: from OpenRouter's name, like "Anthropic: Claude Sonnet 5.6", or else from the id.
+	function companyOf(id) {
+		const full = allModels?.find((model) => model.id === id)?.fullName ?? "";
+		if (full.includes(": ")) {
+			return full.split(": ")[0].trim();
+		}
+		const start = id.split("/")[0];
+		return COMPANIES[start] ?? (start ? start[0].toUpperCase() + start.slice(1) : "Other");
+	}
+
 	// What a chat model costs: a line with the cost of a reply and one with OpenRouter's prices.
 	function chatCost(id) {
 		if (!allModels) {
@@ -1833,9 +1890,7 @@
 		if (input < 0 || output < 0) {
 			return ["The price changes with each request.", ""];
 		}
-		const paid = paidReplies(id);
-		const { input: tokensIn, output: tokensOut } = usualTokens();
-		return [perReply(paid ? paid.average : tokensIn * input + tokensOut * output), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
+		return [perReply(chatDollars(id)), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
 	}
 
 	// The line under the model on the new chat screen.
@@ -2199,6 +2254,12 @@
 		saveModels(loadModels().filter((model) => model.id !== id));
 	});
 	get("model").addEventListener("change", showCostLine);
+	for (const choice of document.querySelectorAll("#sorter button")) {
+		choice.addEventListener("click", () => {
+			localStorage.setItem(SAVED_SORT, choice.dataset.sort);
+			showModels();
+		});
+	}
 	get("model").addEventListener("change", showEfforts);
 	get("effort").addEventListener("change", showMakeDefault);
 	get("makeDefault").addEventListener("click", () => {
