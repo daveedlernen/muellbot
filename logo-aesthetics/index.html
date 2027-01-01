@@ -223,8 +223,8 @@
 	#clockSpot { flex: 1; min-height: 140px; display: grid; place-items: center; }
 	#clockSpot { overflow: hidden; }
 	/* The time stays hidden until its font has loaded, then fades in. */
-	#clock.loading { opacity: 0; }
-	#clock { transition: opacity 0.3s; }
+	#clock { transition: opacity 1.5s; }
+	#clock.loading { opacity: 0; transition: none; }
 	@media (prefers-reduced-motion: reduce) { #clock { transition: none; } }
 	#clock { margin: 0; white-space: nowrap; font-size: 96px; line-height: 1; font-weight: 400; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 	#controls { display: flex; flex-direction: column; gap: 8px; }
@@ -3297,7 +3297,7 @@
 			get("clock").textContent = text;
 		}
 	}
-	// The time is hidden until its font is ready, or for half a second at most, so it doesn't show in
+	// The time is hidden until its font is ready (but 200 ms at least), or for half a second at most, so it doesn't show in
 	// another font first and then jump. The next font is picked and loaded ahead, so it's usually ready.
 	let clockPick = 0;
 	let nextClockFont = null;
@@ -3338,7 +3338,9 @@
 				clock.classList.remove("loading");
 			}
 		};
-		const shown = Promise.race([ready, new Promise((done) => setTimeout(done, 500))]);
+		// The fade starts 200 ms after the page opens at the soonest.
+		const wait = (time) => new Promise((done) => setTimeout(done, time));
+		const shown = Promise.all([wait(200), Promise.race([ready, wait(500)]).catch(() => {})]);
 		shown.then(show, show);
 		// A font that comes after the half second still gets fitted.
 		ready.then(() => pick === clockPick && fitClock(), () => {});
