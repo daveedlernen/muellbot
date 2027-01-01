@@ -78,13 +78,38 @@ async function askLLM(request, env) {
 	if (reply.status === 401) {
 		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
 	}
-	if (reply.status === 402 || (reply.status === 403 && /limit/i.test(text))) {
-		return problem(502, "LLM_KEY is out of credits, or has reached its limit.");
+	const refusal = reply.ok ? null : whyRefused(text, Number(reply.headers.get("Retry-After")));
+	if (refusal) {
+		return problem(502, refusal);
 	}
 	return new Response(text, {
 		status: reply.status,
 		headers: { "Content-Type": reply.headers.get("Content-Type") ?? "application/json" },
 	});
+}
+
+// Says why OpenRouter refused a request over money. Returns null for anything else, and then the
+// page shows OpenRouter's own message.
+function whyRefused(text, seconds) {
+	let why;
+	try {
+		why = JSON.parse(text).error.metadata;
+	} catch {
+		return null;
+	}
+	switch (why?.limit_source) {
+		case "openrouter_in_flight_budget":
+			return "OpenRouter is still holding money for your recent requests. Try again in "
+				+ (seconds > 0 ? `${seconds} second${seconds === 1 ? "" : "s"}.` : "a moment.");
+		case "openrouter_credits":
+			return why.reason === "weight_exceeds_budget"
+				? "This request could cost more than OpenRouter allows with your balance. Lower Max tokens, use a cheaper model, or add credits."
+				: "Your OpenRouter balance can't cover this request. Add credits.";
+		case "openrouter_key_limit":
+			return "LLM_KEY has reached its spending limit.";
+		default:
+			return null;
+	}
 }
 
 // What the key has spent, in dollars. "limit" is null when the key has none.

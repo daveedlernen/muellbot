@@ -10,7 +10,7 @@
 	[hidden] { display: none !important; }
 	html { color-scheme: dark; }
 	body { margin: 0; height: 100vh; height: 100dvh; display: flex; overflow: hidden; background: #141414; color: #ededed; font: 16px/1.5 system-ui, sans-serif; }
-	button, select, textarea { font: inherit; color: inherit; }
+	button, input, select, textarea { font: inherit; color: inherit; }
 	button { cursor: pointer; border: 0; border-radius: 10px; background: transparent; }
 	button:disabled { opacity: 0.4; cursor: default; }
 	:focus-visible { outline: 2px solid #ededed; outline-offset: 2px; }
@@ -49,8 +49,8 @@
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
-	select, #prompt, #name, #text { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
-	select, #name { height: 48px; padding: 0 12px; }
+	select, #tokens, #chatTokens, #prompt, #name, #text { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #tokens, #chatTokens, #name { height: 48px; padding: 0 12px; }
 	#prompt, #text { display: block; padding: 12px; resize: vertical; }
 	#keep { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
@@ -70,9 +70,12 @@
 	.problem { margin: 0; color: #ff9d94; overflow-wrap: anywhere; }
 	#about { padding: 12px 14px; border: 1px solid #333; border-radius: 10px; font-size: 14px; color: #b8b8b8; }
 	#about b { display: block; font-weight: 500; color: #ededed; }
-	#about, .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+	#about label { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; font-size: 14px; }
+	#chatTokens { width: 120px; height: 44px; font-size: 16px; }
+	#aboutText, .message { white-space: pre-wrap; overflow-wrap: anywhere; }
 	.message { margin: 0; }
 	.user { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 18px; background: #2e2e2e; }
+	.cut { margin: -16px 0 0; font-size: 14px; color: #b8b8b8; }
 	#waiting { margin: 0; color: #b8b8b8; }
 	#failed p { margin: 0 0 8px; color: #ff9d94; overflow-wrap: anywhere; }
 	#failed button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
@@ -116,6 +119,7 @@
 	<main id="scroller">
 		<div id="setup">
 			<div><label for="model">Model</label><select id="model"></select></div>
+			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
 			<div>
 				<label for="prompt">System prompt</label>
@@ -124,7 +128,10 @@
 			</div>
 		</div>
 		<div id="chat">
-			<div id="about"></div>
+			<div id="about">
+				<div id="aboutText"></div>
+				<label>Max tokens <input id="chatTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
+			</div>
 			<div id="messages" style="display: contents"></div>
 			<p id="waiting" role="status">Waiting for the reply…</p>
 			<div id="failed"><p role="alert"></p><button>Try again</button></div>
@@ -178,6 +185,9 @@
 	const SAVED_PASSWORD = "muellbot_password";
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
+	const SAVED_TOKENS = "muellbot_max_tokens";
+	// What Max tokens starts on until a number has been used.
+	const FIRST_TOKENS = 8000;
 	const DOTS = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="4" r="1.75"/><circle cx="10" cy="10" r="1.75"/><circle cx="10" cy="16" r="1.75"/></svg>';
 
 	const get = (id) => document.getElementById(id);
@@ -189,7 +199,9 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, prompt, messages }, and a message is { role, text, time }.
+	// A chat is { id, title, model, prompt, maxTokens, messages }. maxTokens is null without a maximum,
+	// and missing in older chats. A message is { role, text, time, cut }, and cut is true when the
+	// reply reached the maximum.
 	// The newest chat is first.
 	let screen = "chat";  // or "usage", "prompts" or "edit". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
@@ -216,13 +228,13 @@
 	}
 
 	// Returns false when the chat has been deleted.
-	function addMessage(id, role, text) {
+	function addMessage(id, role, text, cut) {
 		const chats = load();
 		const chat = chats.find((chat) => chat.id === id);
 		if (!chat) {
 			return false;
 		}
-		chat.messages.push({ role, text, time: Date.now() });
+		chat.messages.push({ role, text, time: Date.now(), cut });
 		save(chats);
 		return true;
 	}
@@ -301,8 +313,17 @@
 		if (screen !== "chat" || !chat) {
 			return;
 		}
-		get("about").replaceChildren(element("b", "", MODELS[chat.model] ?? chat.model), chat.prompt || "No system prompt");
-		get("messages").replaceChildren(...chat.messages.map(({ role, text }) => element("p", "message " + role, text)));
+		get("aboutText").replaceChildren(element("b", "", MODELS[chat.model] ?? chat.model), chat.prompt || "No system prompt");
+		// A number that's being typed stays as it is.
+		const field = get("chatTokens");
+		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
+			field.dataset.chat = chat.id;
+			field.value = chat.maxTokens ?? "";
+		}
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, cut }) => [
+			element("p", "message " + role, text),
+			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
+		]));
 		get("waiting").hidden = !waiting.has(chat.id);
 		// Also when the page was closed before the reply came.
 		const failed = !waiting.has(chat.id) && chat.messages.at(-1).role === "user";
@@ -420,9 +441,18 @@
 		fitMessage();
 		if (!id) {
 			get("model").selectedIndex = 0;
+			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("prompt").value = "";
 		}
 		show();
+	}
+
+	// Shows what's wrong and returns false when Max tokens can't be used.
+	function checkTokens() {
+		const fine = get(current ? "chatTokens" : "tokens").checkValidity();
+		get("problem").textContent = fine ? "" : "Max tokens has to be a whole number of 1 or more, or empty.";
+		get("problem").hidden = fine;
+		return fine;
 	}
 
 	async function ask(id) {
@@ -433,13 +463,20 @@
 		waiting.add(id);
 		delete errors[id];
 		show();
-		const { text, error } = await request(chat);
+		if (chat.maxTokens) {
+			try {
+				localStorage.setItem(SAVED_TOKENS, chat.maxTokens);
+			} catch {
+				// Without room for it, the next new chat starts on the number from before.
+			}
+		}
+		const { text, cut, error } = await request(chat);
 		waiting.delete(id);
 		if (error) {
 			errors[id] = error;
 		} else {
 			try {
-				addMessage(id, "assistant", text);
+				addMessage(id, "assistant", text, cut);
 			} catch {
 				errors[id] = "The reply came, but this browser has no room left to save it. Delete a chat and try again.";
 			}
@@ -450,13 +487,14 @@
 		loadUsage();
 	}
 
-	async function request({ model, prompt, messages }) {
+	async function request({ model, prompt, maxTokens, messages }) {
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
 				method: "POST",
 				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
 				body: JSON.stringify({
 					model,
+					...(maxTokens ? { max_tokens: maxTokens } : {}),
 					messages: [
 						...(prompt ? [{ role: "system", content: prompt }] : []),
 						...messages.map(({ role, text }) => ({ role, content: text })),
@@ -469,8 +507,12 @@
 				localStorage.removeItem(SAVED_PASSWORD);
 			}
 			const text = body.choices?.[0]?.message?.content;
+			const cut = body.choices?.[0]?.finish_reason === "length" || undefined;
 			if (reply.ok && text) {
-				return { text };
+				return { text, cut };
+			}
+			if (reply.ok && cut) {
+				return { error: "The model used the whole reply length on thinking." };
 			}
 			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
 		} catch {
@@ -562,7 +604,22 @@
 	get("menu").addEventListener("click", () => document.body.classList.add("open"));
 	get("shade").addEventListener("click", () => document.body.classList.remove("open"));
 	get("new").addEventListener("click", () => open(null));
-	get("failed").lastChild.addEventListener("click", () => ask(current));
+	get("failed").lastChild.addEventListener("click", () => {
+		if (checkTokens()) {
+			ask(current);
+		}
+	});
+	get("chatTokens").addEventListener("input", () => {
+		if (!checkTokens()) {
+			return;
+		}
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === current);
+		if (chat) {
+			chat.maxTokens = get("chatTokens").valueAsNumber || null;
+			save(chats);
+		}
+	});
 	get("message").addEventListener("input", fitMessage);
 	get("message").addEventListener("keydown", (event) => {
 		// On a phone, Enter starts a new line and the button sends.
@@ -574,7 +631,7 @@
 	get("form").addEventListener("submit", (event) => {
 		event.preventDefault();
 		const text = get("message").value.trim();
-		if (!text || waiting.has(current)) {
+		if (!text || waiting.has(current) || !checkTokens()) {
 			return;
 		}
 		try {
@@ -585,6 +642,7 @@
 					title: text.replace(/\s+/g, " "),
 					model: get("model").value,
 					prompt: get("prompt").value.trim(),
+					maxTokens: get("tokens").valueAsNumber || null,
 					messages: [{ role: "user", text, time: Date.now() }],
 				}, ...load()]);
 				current = id;
