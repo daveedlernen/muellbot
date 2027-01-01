@@ -53,14 +53,14 @@
 	header { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 8px; border-bottom: 1px solid #2b2b2b; }
 	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; font-weight: 700; }
+	/* The name heads the sidebar. */
+	#sideBrand { flex: none; align-self: flex-start; padding: 4px 16px 0; border-radius: 10px; text-align: left; font-family: Arvo, serif; font-weight: 700; font-size: 22px; line-height: 1.3; }
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
-	select, #tokens, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
-	select, #tokens, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
+	select, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
 	#prompt, #text, #promptletText { display: block; padding: 12px; resize: vertical; }
-	#keep, #makeDefault { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
 	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
 	.buttons { display: flex; gap: 8px; }
@@ -162,7 +162,6 @@
 	#list .open small { color: #b8b8b8; }
 	#list .open small.cost { color: #ededed; }
 	.chevron { flex: none; color: #b8b8b8; }
-	#costLine, #effortNote { margin: 8px 0 0; }
 	button.inline { padding: 0; border-radius: 4px; text-decoration: underline; color: #ededed; font-size: inherit; }
 	#back2 { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	.wideOnly { display: none; }
@@ -218,6 +217,37 @@
 	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
 	#from { display: block; margin-top: 8px; }
+
+	/* The start page, which is the new chat screen: the time in the middle, and the chat's settings in short rows above the message box. */
+	#setup { min-height: 100%; gap: 12px; }
+	#clockSpot { flex: 1; min-height: 140px; display: grid; place-items: center; }
+	#clockSpot { overflow: hidden; }
+	/* The time stays hidden until its font has loaded, then fades in. */
+	#clock { transition: opacity 1.5s; }
+	#clock.loading { opacity: 0; transition: none; }
+	@media (prefers-reduced-motion: reduce) { #clock { transition: none; } }
+	#clock { margin: 0; white-space: nowrap; font-size: 96px; line-height: 1; font-weight: 400; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+	#controls { display: flex; flex-direction: column; gap: 8px; }
+	#controls .line { display: flex; flex-wrap: wrap; gap: 8px; }
+	#controls .pick { flex: 1; height: 44px; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 0 0 10px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; font-size: 14px; font-weight: 400; cursor: pointer; }
+	#controls .pick > span { flex: none; color: #b8b8b8; }
+	#controls .pick select, #controls .pick input[type="number"] { flex: 1; width: auto; height: 42px; padding: 0 8px 0 0; border: 0; border-radius: 10px; background: transparent; font-size: 14px; }
+	#modelPick { flex: 1 1 100% !important; }
+	#tokensPick { flex: none !important; }
+	#tokens { flex: none !important; width: 64px !important; }
+	#editPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
+	#canEdit { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
+	#savedPick { flex: 0 0 130px !important; }
+	#setup #prompt { flex: 1; width: auto; height: 44px; max-height: 160px; padding: 11px 12px; resize: none; font-size: 14px; line-height: 20px; }
+	#keep { flex: none; height: 44px; padding: 0 12px; font-size: 14px; }
+	#newTags { margin-top: 0; }
+	#costLine { margin: 0; font-size: 13px; }
+	#costLine button.inline { font-size: 13px; }
+	@media (min-width: 800px) {
+		#clock { font-size: 160px; }
+		#modelPick { flex: 2 1 0 !important; }
+		#savedPick { flex-basis: 180px !important; }
+	}
 
 	/* Prompts in the sidebar opens to System prompts and Promptlets. */
 	#more #promptsToggle { display: flex; align-items: center; gap: 4px; }
@@ -299,6 +329,7 @@
 </style>
 
 <nav id="sidebar" aria-label="Sidebar">
+	<button id="sideBrand" aria-label="Müllbot: open the start page">Müllbot</button>
 	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
 	<ul id="chats"></ul>
 	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
@@ -321,7 +352,6 @@
 		<button id="menu" aria-label="Open the sidebar"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h16"/></svg></button>
 		<button id="back2" aria-label="Back" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M14 4l-7 7 7 7"/></svg></button>
 		<h1 id="title"></h1>
-		<span id="brand">Müllbot</span>
 	</header>
 	<div id="pinSpot">
 		<div id="pinned" hidden>
@@ -342,16 +372,21 @@
 	</div>
 	<main id="scroller">
 		<div id="setup">
-			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button></p><button id="makeDefault" class="plain">Make default</button></div>
-			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select><p id="effortNote" class="note">More effort means more thinking, which is paid like the reply.</p></div>
-			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
-			<label class="tick" style="padding: 0"><input id="canEdit" type="checkbox" autocomplete="off">Can edit Müllbot</label>
-			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
-			<div>
-				<label for="prompt">System prompt</label>
-				<textarea id="prompt" rows="6" placeholder="Optional. Tell the model how to act in this chat."></textarea>
+			<div id="clockSpot"><p id="clock"></p></div>
+			<div id="controls">
+				<div class="line">
+					<label id="modelPick" class="pick"><span>Model</span><select id="model" autocomplete="off"></select></label>
+					<label id="effortPart" class="pick"><span>Effort</span><select id="effort" autocomplete="off"></select></label>
+					<label id="tokensPick" class="pick"><span>Max</span><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None" aria-label="Max tokens"></label>
+					<label id="editPick" class="pick"><input id="canEdit" type="checkbox" autocomplete="off">Can edit</label>
+				</div>
+				<div class="line">
+					<label id="savedPick" class="pick"><span>Prompt</span><select id="saved" aria-label="Saved prompt"></select></label>
+					<textarea id="prompt" rows="1" aria-label="System prompt" placeholder="System prompt (optional)"></textarea>
+					<button id="keep" class="plain">Save</button>
+				</div>
 				<div id="newTags" class="tags compact"></div>
-				<button id="keep" class="plain">Save this prompt</button>
+				<p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button> <button id="makeDefault" class="inline">Make default</button></p>
 			</div>
 		</div>
 		<div id="chat">
@@ -549,6 +584,9 @@
 	const SAVED_PASSWORD = "muellbot_password";
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
+	// The start page's clock takes one of these Google Fonts at random each time the page opens.
+	const CLOCK_FONTS = ["Iosevka Charon Mono", "Kdam Thmor Pro", "Tomorrow", "Sankofa Display", "WDXL Lubrifont TC", "Boldonse", "Silkscreen", "Asimovian",
+		"IBM Plex Sans Thai Looped", "Iosevka Charon", "Iceland", "Major Mono Display"];
 	// Promptlets are { id, title, text, on }, in the order the list shows them. on is whether they're in every chat.
 	const SAVED_PROMPTLETS = "muellbot_promptlets";
 	// The most a chat takes. The list itself can hold any number.
@@ -903,7 +941,7 @@
 		}
 		showList(chats);
 		get("title").textContent = {
-			chat: chat ? chat.title : "New chat",
+			chat: chat ? chat.title : "",
 			usage: "Key usage",
 			models: "Models",
 			prompts: "System prompts",
@@ -1266,6 +1304,9 @@
 		get("saved").replaceChildren(new Option("None", ""), ...prompts.map((prompt) => new Option(prompt.name, prompt.id)));
 		get("saved").value = picked ? picked.id : "";
 		get("keep").hidden = !text || Boolean(picked);
+		const box = get("prompt");
+		box.style.height = "";
+		box.style.height = Math.max(44, Math.min(160, box.scrollHeight)) + "px";
 	}
 
 	function loadPromptlets() {
@@ -1580,6 +1621,7 @@
 		get("message").value = "";
 		fitMessage();
 		if (!id) {
+			pickClockFont();
 			newLine = randomLine();
 			showModels();
 			get("model").value = loadDefault().id;
@@ -3246,6 +3288,86 @@
 	get("exportSelected").addEventListener("click", () => confirm(`Export ${count(selected.size)}?`, "Export", exportSelected));
 	// Another tab changed the chats or the login.
 	addEventListener("storage", show);
+
+	// The start page's clock, in 24-hour time.
+	function showClock() {
+		const now = new Date();
+		const text = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+		if (get("clock").textContent !== text) {
+			get("clock").textContent = text;
+		}
+	}
+	// On the first start page, the time is hidden until its font is ready (but 200 ms at least), or for half a second at most, so it doesn't show in
+	// another font first and then jump. The next font is picked and loaded ahead, so it's usually ready.
+	let clockPick = 0;
+	let nextClockFont = null;
+	function otherFont(than) {
+		const others = CLOCK_FONTS.filter((font) => font !== than);
+		return others[Math.floor(Math.random() * others.length)];
+	}
+
+	// Adds the font's stylesheet once, then has the browser download the font itself.
+	function loadFont(font) {
+		const id = "font-" + font.replace(/ /g, "-");
+		let link = get(id);
+		if (!link) {
+			link = document.createElement("link");
+			link.id = id;
+			link.rel = "stylesheet";
+			link.href = "https://fonts.googleapis.com/css2?family=" + font.replace(/ /g, "+") + "&display=swap";
+			link.loaded = new Promise((done) => {
+				link.addEventListener("load", done);
+				link.addEventListener("error", done);
+			});
+			document.head.append(link);
+		}
+		return (link.loaded ?? Promise.resolve()).then(() => document.fonts?.load(`96px "${font}"`, "0123456789:"));
+	}
+
+	function pickClockFont() {
+		const clock = get("clock");
+		const font = nextClockFont && nextClockFont !== clock.dataset.font ? nextClockFont : otherFont(clock.dataset.font);
+		const pick = ++clockPick;
+		// Only the first start page of a visit fades in. After that the time shows at once, in the font loaded ahead.
+		const fade = pick === 1;
+		clock.classList.toggle("loading", fade);
+		clock.dataset.font = font;
+		clock.style.fontFamily = `"${font}", system-ui, sans-serif`;
+		const ready = loadFont(font);
+		if (!fade) {
+			fitClock();
+		}
+		const show = () => {
+			if (pick === clockPick) {
+				fitClock();
+				clock.classList.remove("loading");
+			}
+		};
+		// The fade starts 200 ms after the page opens at the soonest.
+		const wait = (time) => new Promise((done) => setTimeout(done, time));
+		const shown = fade ? Promise.all([wait(200), Promise.race([ready, wait(500)]).catch(() => {})]) : Promise.resolve();
+		shown.then(show, show);
+		// A font that comes after the half second still gets fitted.
+		ready.then(() => pick === clockPick && fitClock(), () => {});
+		// The next one loads quietly a second after this one shows.
+		nextClockFont = otherFont(font);
+		const next = nextClockFont;
+		shown.finally(() => setTimeout(() => loadFont(next).catch(() => {}), 1000));
+	}
+
+	// Some of the fonts are very wide, so the time shrinks until it fits.
+	function fitClock() {
+		const clock = get("clock");
+		clock.style.fontSize = "";
+		const room = get("clockSpot").clientWidth;
+		if (room && clock.scrollWidth > room) {
+			clock.style.fontSize = Math.floor(parseFloat(getComputedStyle(clock).fontSize) * room / clock.scrollWidth) + "px";
+		}
+	}
+	addEventListener("resize", fitClock);
+	showClock();
+	setInterval(showClock, 1000);
+	get("sideBrand").addEventListener("click", () => open(null));
 
 	open(null);
 	loadUsage();
