@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Müllbot</title>
+<style>
+	body { font: 18px/1.5 system-ui, sans-serif; max-width: 460px; margin: 40px auto; padding: 0 16px; }
+	button { font: inherit; padding: 8px 16px; }
+</style>
+<p>this is the main branch plus some changes</p>
+<button id="test">Test LLM key</button>
+<p id="result" role="status"></p>
+<script>
+	// The only address the password is sent to.
+	const WORKER = "https://muellbot.dsanosa.workers.dev";
+	const MODEL = "google/gemma-4-26b-a4b-it";
+	// Every repository's pages share this browser storage, so the name says whose password it is.
+	const SAVED_PASSWORD = "muellbot_password";
+
+	// The login page puts the password after the "#", which browsers don't send to GitHub.
+	const sent = new URLSearchParams(location.hash.slice(1)).get("password");
+	if (sent) {
+		localStorage.setItem(SAVED_PASSWORD, sent);
+		history.replaceState(null, "", location.pathname + location.search);
+	}
+
+	const button = document.getElementById("test");
+	const result = document.getElementById("result");
+	button.addEventListener("click", async () => {
+		button.disabled = true;
+		result.textContent = "Waiting for the LLM…";
+		result.textContent = await testKey();
+		button.disabled = false;
+	});
+
+	async function testKey() {
+		const password = localStorage.getItem(SAVED_PASSWORD);
+		if (!password) {
+			return "Log in first at " + WORKER;
+		}
+		try {
+			const reply = await fetch(WORKER + "/chat/completions", {
+				method: "POST",
+				headers: { "Authorization": "Bearer " + password, "Content-Type": "application/json" },
+				body: JSON.stringify({
+					model: MODEL,
+					messages: [{ role: "user", content: "Say hello in one short sentence." }],
+				}),
+			});
+			const body = await reply.json();
+			const text = body.choices?.[0]?.message?.content;
+			if (reply.ok && text) {
+				return "The LLM says: " + text;
+			}
+			return body.worker || body.error?.message || "The LLM sent back no text (status " + reply.status + ").";
+		} catch {
+			return "The Worker didn't answer.";
+		}
+	}
+</script>
+</html>
