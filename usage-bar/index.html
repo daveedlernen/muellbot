@@ -103,7 +103,7 @@
 	#usageButton { height: 36px; min-width: 96px; display: flex; align-items: center; justify-content: flex-end; padding: 0 4px; color: #b8b8b8; }
 	#usageButton .bar { flex: 1; height: 6px; margin: 0; }
 	#usageButton[aria-expanded="true"] { background: #2c2c2c; }
-	#usagePanel { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 1; width: min(280px, calc(100vw - 24px)); padding: 8px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; color: #ededed; }
+	#usagePanel { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 1; width: min(310px, calc(100vw - 24px)); padding: 8px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; color: #ededed; }
 	#panelUsage { display: block; width: 100%; padding: 12px; text-align: left; font-weight: 500; }
 	#panelUsage:hover { background: #2e2e2e; }
 
@@ -186,6 +186,8 @@
 				<p class="note" id="limitText"></p>
 			</div>
 			<label class="tick" style="padding: 0"><input id="showBar" type="checkbox" autocomplete="off">Show usage on the chat screen</label>
+			<label class="tick" style="padding: 0"><input id="scaleBar" type="checkbox" autocomplete="off">Count the limit as $0.50 lower</label>
+			<p class="note" id="scaleNote">Voice needs $0.50 left on the key. With this on, the bar under the message box is full when only $0.50 is left.</p>
 			<dl id="amounts"></dl>
 			<p class="note" id="utc">Days, weeks and months start at midnight UTC.</p>
 		</div>
@@ -262,6 +264,10 @@
 	const SAVED_TOKENS = "muellbot_max_tokens";
 	// "0" when the usage under the message box is hidden.
 	const SAVED_SHOW_USAGE = "muellbot_show_usage";
+	// "1" when the bar under the message box counts the limit as VOICE_RESERVE lower.
+	const SAVED_SCALE_USAGE = "muellbot_scale_usage";
+	// OpenRouter only takes speech requests while at least this much is left on the key.
+	const VOICE_RESERVE = 0.5;
 	// Each chat shows one of these under the message box. New chats take them in turn.
 	const LINES = [
 		"AI frequently produces slop.",
@@ -765,11 +771,18 @@
 		const limited = known && usage.limit !== null;
 		// With a limit that resets, this is only what counts toward it now.
 		const used = limited ? usage.limit - usage.limit_remaining : usage?.usage;
-		get("amount").textContent = !known ? "" : limited ? `${dollars(used)} of ${dollars(usage.limit)}` : dollars(used) + " used";
+		// The bar under the message box and its panel can count the limit as VOICE_RESERVE lower.
+		const scaled = limited && localStorage.getItem(SAVED_SCALE_USAGE) === "1";
+		const chatLimit = scaled ? Math.max(0, usage.limit - VOICE_RESERVE) : usage?.limit;
+		const share = limited ? (chatLimit > 0 ? 100 * used / chatLimit : 100) : 0;
+		const percent = share > 0 && share < 1 ? "<1%" : Math.round(share) + "%";
+		get("amount").textContent = !known ? "" : limited ? `${dollars(used)} of ${dollars(chatLimit)} · ${percent}` : dollars(used) + " used";
 		for (const bar of document.querySelectorAll(".bar")) {
+			const top = bar.closest("#usageSpot") ? chatLimit : usage?.limit;
 			bar.hidden = !limited;
-			bar.firstChild.style.width = limited && usage.limit > 0 ? Math.min(100, 100 * used / usage.limit) + "%" : "100%";
+			bar.firstChild.style.width = limited && top > 0 ? Math.min(100, 100 * used / top) + "%" : "100%";
 		}
+		get("scaleBar").checked = localStorage.getItem(SAVED_SCALE_USAGE) === "1";
 		// The usage under the message box, which the Key usage screen can hide.
 		const showBar = localStorage.getItem(SAVED_SHOW_USAGE) !== "0";
 		get("showBar").checked = showBar;
@@ -1586,6 +1599,10 @@
 	});
 	get("showBar").addEventListener("change", () => {
 		localStorage.setItem(SAVED_SHOW_USAGE, get("showBar").checked ? "1" : "0");
+		showUsage();
+	});
+	get("scaleBar").addEventListener("change", () => {
+		localStorage.setItem(SAVED_SCALE_USAGE, get("scaleBar").checked ? "1" : "0");
 		showUsage();
 	});
 	// A click anywhere else, or Escape, closes the usage panel.
