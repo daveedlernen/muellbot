@@ -1,0 +1,156 @@
+// A Cloudflare Worker with the login page. It also passes LLM requests on to OpenRouter, so the
+// key never reaches the browser.
+//
+// These are secrets in the Worker's settings. They never go in this file:
+//   PASSWORD   the login password, at least 10 characters
+//   LLM_KEY    an OpenRouter key. The login works without it
+
+const OPENROUTER_CHAT = "https://openrouter.ai/api/v1/chat/completions";
+const PAGES = "https://daveedlernen.github.io";
+const SITE = PAGES + "/muellbot/";
+// Everything that's published, with a folder for each branch.
+const PUBLISHED = "https://api.github.com/repos/daveedlernen/muellbot/git/trees/gh-pages?recursive=1";
+const SHORTEST_PASSWORD = 10;
+
+export default {
+	async fetch(request, env) {
+		const { pathname } = new URL(request.url);
+		if (pathname === "/" && request.method === "GET") {
+			return new Response(LOGIN_PAGE, { headers: {
+				"Content-Type": "text/html; charset=utf-8",
+				"Referrer-Policy": "no-referrer",
+				"X-Frame-Options": "DENY",
+			} });
+		}
+
+		const reply = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await answer(pathname, request, env);
+		// Browsers only let a branch's page read the answer when this names the site it's on.
+		if (request.headers.get("Origin") === PAGES) {
+			reply.headers.set("Access-Control-Allow-Origin", PAGES);
+			reply.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+			reply.headers.set("Access-Control-Max-Age", "86400");
+		}
+		reply.headers.set("Vary", "Origin");
+		return reply;
+	},
+};
+
+async function answer(pathname, request, env) {
+	const refused = await checkPassword((request.headers.get("Authorization") ?? "").replace(/^Bearer /, ""), env);
+	if (refused) {
+		return refused;
+	}
+	if (pathname === "/login" && request.method === "GET") {
+		return Response.json({ ok: true });
+	}
+	if (pathname === "/chat/completions" && request.method === "POST") {
+		return askLLM(request, env);
+	}
+	return problem(404, "The Worker doesn't know this request.");
+}
+
+// Returns null when the password is right, and otherwise the answer that says what's wrong.
+async function checkPassword(sent, env) {
+	const password = (env.PASSWORD ?? "").trim();
+	if (!password) {
+		return problem(500, "PASSWORD is missing in the Worker.");
+	}
+	if (password.length < SHORTEST_PASSWORD) {
+		return problem(500, `PASSWORD is shorter than ${SHORTEST_PASSWORD} characters, so the Worker doesn't accept it.`);
+	}
+	return await same(sent, password) ? null : problem(401, "The Worker doesn't accept this password.");
+}
+
+async function askLLM(request, env) {
+	const key = (env.LLM_KEY ?? "").trim();
+	if (!key) {
+		return problem(500, "LLM_KEY is missing in the Worker.");
+	}
+	const reply = await fetch(OPENROUTER_CHAT, {
+		method: "POST",
+		headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+		body: await request.text(),
+	});
+	const text = await reply.text();
+	if (reply.status === 401) {
+		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
+	}
+	if (reply.status === 402 || (reply.status === 403 && /limit/i.test(text))) {
+		return problem(502, "LLM_KEY is out of credits, or has reached its limit.");
+	}
+	return new Response(text, {
+		status: reply.status,
+		headers: { "Content-Type": reply.headers.get("Content-Type") ?? "application/json" },
+	});
+}
+
+// The pages show what's in "worker" as it is.
+function problem(status, text) {
+	return Response.json({ worker: text }, { status });
+}
+
+// Takes equally long wherever the first difference is, so nobody can guess it letter by letter.
+async function same(a, b) {
+	const [x, y] = await Promise.all([a, b].map(async (text) =>
+		new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
+	return x.reduce((difference, byte, i) => difference | (byte ^ y[i]), 0) === 0;
+}
+
+// The branch list is every branch with a published page, asked from GitHub each time the page opens.
+const LOGIN_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Müllbot login</title>
+<style>
+	body { font: 18px/1.5 system-ui, sans-serif; max-width: 460px; margin: 40px auto; padding: 0 16px; }
+	label { display: block; margin-top: 12px; }
+	input, select, button { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; }
+	button { margin-top: 24px; }
+	#message { color: #b00020; }
+</style>
+<h1>Müllbot</h1>
+<form id="form">
+	<input type="text" name="username" value="muellbot" autocomplete="username" hidden>
+	<label for="password">Password</label>
+	<input id="password" type="password" autocomplete="current-password" required autofocus>
+	<label for="branch">Branch</label>
+	<select id="branch"><option>dev</option><option>main</option></select>
+	<button>Continue</button>
+</form>
+<p id="message" role="alert"></p>
+<script>
+	const get = (id) => document.getElementById(id);
+	// If GitHub doesn't answer, the list stays at dev and main.
+	fetch("${PUBLISHED}").then((reply) => reply.json()).then(({ tree }) => {
+		const branches = tree.map((file) => file.path).filter((path) => path.endsWith("/index.html"))
+			.map((path) => path.slice(0, -"/index.html".length));
+		if (!branches.length) {
+			return;
+		}
+		const chosen = get("branch").value;
+		get("branch").replaceChildren(...branches.sort().map((name) => new Option(name)));
+		if (branches.includes(chosen)) {
+			get("branch").value = chosen;
+		}
+	}).catch(() => {});
+	get("form").addEventListener("submit", async (event) => {
+		event.preventDefault();
+		const password = get("password").value.trim();
+		get("message").textContent = "";
+		let reply;
+		try {
+			reply = await (await fetch("/login", { headers: { "Authorization": "Bearer " + password } })).json();
+		} catch {
+			get("message").textContent = "That didn't work. Try again.";
+			return;
+		}
+		if (!reply.ok) {
+			get("message").textContent = reply.worker;
+			return;
+		}
+		location.href = "${SITE}" + get("branch").value.split("/").map(encodeURIComponent).join("/")
+			+ "/#password=" + encodeURIComponent(password);
+	});
+</script>
+</html>`;

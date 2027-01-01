@@ -1,0 +1,89 @@
+# Publishes site/ on every push to a folder of the gh-pages branch, which GitHub Pages serves.
+# The folder has the branch's name. Deleting a branch removes its folder.
+name: Publish the page
+
+on:
+  push:
+    branches: ["**", "!gh-pages"]
+  # GitHub only runs this one from the copy of this file on main.
+  delete:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A newer push to the same branch replaces a run that's still going.
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      FOLDER: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: source
+
+      - uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Publish the branch's folder
+        working-directory: pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The push is refused if another branch published in the meantime. Then
+          # this starts over from the latest gh-pages.
+          for attempt in 1 2 3 4 5; do
+            git fetch --depth 1 origin gh-pages
+            git reset --hard FETCH_HEAD
+            # Only this branch's folder is replaced, so the other pages stay up.
+            git rm -rq --ignore-unmatch -- "$FOLDER"
+            mkdir -p "$FOLDER"
+            cp -r ../source/site/. "$FOLDER/"
+            git add -A
+            if git diff --cached --quiet; then
+              echo "Nothing changed."
+              exit 0
+            fi
+            git commit -m "Publish $FOLDER/ from ${GITHUB_SHA::7}"
+            if git push origin HEAD:gh-pages; then
+              exit 0
+            fi
+          done
+          exit 1
+
+  remove:
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'gh-pages'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FOLDER: ${{ github.event.ref }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+
+      - name: Remove the branch's folder
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch --depth 1 origin gh-pages
+            git reset --hard FETCH_HEAD
+            if [ ! -d "$FOLDER" ]; then
+              echo "There's no $FOLDER/ folder."
+              exit 0
+            fi
+            git rm -rq -- "$FOLDER"
+            git commit -m "Remove $FOLDER/, its branch was deleted"
+            if git push origin HEAD:gh-pages; then
+              exit 0
+            fi
+          done
+          exit 1
