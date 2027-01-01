@@ -246,8 +246,8 @@
 	#modelPick { flex: 1 1 100% !important; }
 	#tokensPick { flex: none !important; }
 	#tokens { flex: none !important; width: 64px !important; }
-	#editPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
-	#canEdit { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
+	#editPick, #searchPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
+	#canEdit, #searchWeb { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
 	#savedPick { flex: 0 0 130px !important; }
 	#setup #prompt { flex: 1; width: auto; height: 44px; max-height: 160px; padding: 11px 12px; resize: none; font-size: 14px; line-height: 20px; }
 	#keep { flex: none; height: 44px; padding: 0 12px; font-size: 14px; }
@@ -390,6 +390,7 @@
 					<label id="effortPart" class="pick"><span>Effort</span><select id="effort" autocomplete="off"></select></label>
 					<label id="tokensPick" class="pick"><span>Max</span><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None" aria-label="Max tokens"></label>
 					<label id="editPick" class="pick"><input id="canEdit" type="checkbox" autocomplete="off">Can edit</label>
+					<label id="searchPick" class="pick"><input id="searchWeb" type="checkbox" autocomplete="off">Search the web</label>
 				</div>
 				<div class="line">
 					<label id="savedPick" class="pick"><span>Prompt</span><select id="saved" aria-label="Saved prompt"></select></label>
@@ -631,6 +632,8 @@
 	const EDITED_PAGE = "https://daveedlernen.github.io/muellbot/muellbot-edits/";
 	// How often one message can ask the model, so it can't go on forever.
 	const MOST_REQUESTS = 20;
+	// Lets the model search the internet. OpenRouter runs the search and charges for it.
+	const WEB_SEARCH = { type: "openrouter:web_search" };
 	// What the model can do in a chat that can edit. The Worker does the work.
 	const TOOLS = [
 		tool("list_files", "Lists the files in the repository of Müllbot, the chat app that this chat is in.", {}),
@@ -645,6 +648,7 @@
 			message: "The commit message: one short line that says what changed",
 		}),
 	];
+	const EDIT_TOOLS = TOOLS.map(({ function: { name } }) => name);
 	// Both are on OpenRouter. This one turns speech into text.
 	const LISTENER = "mistralai/voxtral-mini-transcribe-3-1";
 	// This one reads aloud until another is picked in Settings.
@@ -710,9 +714,10 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, from, promptlets, messages }. promptlets is
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, searchWeb, from, promptlets, messages }. promptlets is
 	// { added, removed }: the ids of promptlets the chat gets besides the menu's, and of the menu's it doesn't. maxTokens is null
-	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. from is the id of the chat
+	// without a maximum. searchWeb lets the model search the internet when it wants to, and OpenRouter runs the search.
+	// Older chats have no modelName, effort, maxTokens, canEdit or searchWeb. from is the id of the chat
 	// a message was sent from with Send to a new model. A message is
 	// { role, text, time, cut, commits, cost, tokens, quote }. quote is the text of a quoted message, which goes
 	// above the text. cut is true when the reply reached the maximum. cost and tokens
@@ -1648,6 +1653,7 @@
 			showEfforts();
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("canEdit").checked = false;
+			get("searchWeb").checked = false;
 			get("prompt").value = "";
 			newPromptlets = { added: [], removed: [] };
 		}
@@ -1683,6 +1689,7 @@
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
 					canEdit: get("canEdit").checked || undefined,
+					searchWeb: get("searchWeb").checked || undefined,
 					...(newPromptlets.added.length || newPromptlets.removed.length ? { promptlets: newPromptlets } : {}),
 					from: quoting?.from,
 					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}), ...(file ? { file } : {}) }],
@@ -1744,7 +1751,8 @@
 			for (const part of ["cost", "input", "output"]) {
 				spent[part] += more[part];
 			}
-			const calls = chat.canEdit ? message.tool_calls ?? [] : [];
+			// Only the edit tools are for the page to run. OpenRouter runs the web search itself.
+			const calls = chat.canEdit ? (message.tool_calls ?? []).filter(({ function: used }) => EDIT_TOOLS.includes(used?.name)) : [];
 			if (cut && (calls.length || (chat.canEdit && !message.content))) {
 				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
 			}
@@ -1772,7 +1780,8 @@
 	}
 
 	async function askModel(chat, work) {
-		const { model, effort, maxTokens, canEdit, messages } = chat;
+		const { model, effort, maxTokens, canEdit, searchWeb, messages } = chat;
+		const tools = [...(canEdit ? TOOLS : []), ...(searchWeb ? [WEB_SEARCH] : [])];
 		const system = systemPrompt(chat);
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
@@ -1782,7 +1791,7 @@
 					model,
 					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
 					...(maxTokens ? { max_tokens: maxTokens } : {}),
-					...(canEdit ? { tools: TOOLS } : {}),
+					...(tools.length ? { tools } : {}),
 					messages: [
 						...(system ? [{ role: "system", content: system }] : []),
 						...messages.map((message) => ({ role: message.role, content: withFile(message) + commitNote(message.commits) })),
