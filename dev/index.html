@@ -118,7 +118,8 @@
 	</header>
 	<main id="scroller">
 		<div id="setup">
-			<div><label for="model">Model</label><select id="model"></select></div>
+			<div><label for="model">Model</label><select id="model" autocomplete="off"></select></div>
+			<div><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
 			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
 			<div>
@@ -181,6 +182,17 @@
 		"mistralai/mistral-5-flash": "Mistral 5 Flash",
 		"deepseek/deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash",
 	};
+	// The effort choices of each model, and the one it starts on. They're from OpenRouter's model list.
+	const EFFORTS = {
+		"google/gemma-4-26b-a4b-it": { choices: ["off", "on"], start: "off" },
+		"anthropic/claude-sonnet-5.6": { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" },
+		"openai/gpt-6.3-astra": { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" },
+		"google/gemini-4-hydrogen": { choices: ["low", "medium", "high", "xhigh"], start: "medium" },
+		"mistralai/mistral-5-flash": { choices: ["low", "high", "max"], start: "high" },
+		"deepseek/deepseek-v4.1-flash-1214": { choices: ["none", "low", "high", "max"], start: "high" },
+	};
+	// "off" and "on" are for a model without levels. "none" turns off a model that has them.
+	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 	// Every repository's pages share this browser storage, so the names say whose they are.
 	const SAVED_PASSWORD = "muellbot_password";
 	const SAVED_CHATS = "muellbot_chats";
@@ -199,8 +211,8 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, prompt, maxTokens, messages }. maxTokens is null without a maximum,
-	// and missing in older chats. A message is { role, text, time, cut }, and cut is true when the
+	// A chat is { id, title, model, effort, prompt, maxTokens, messages }. maxTokens is null without a
+	// maximum. Older chats have no effort or maxTokens. A message is { role, text, time, cut }, and cut is true when the
 	// reply reached the maximum.
 	// The newest chat is first.
 	let screen = "chat";  // or "usage", "prompts" or "edit". The new chat screen is "chat" too
@@ -313,7 +325,7 @@
 		if (screen !== "chat" || !chat) {
 			return;
 		}
-		get("aboutText").replaceChildren(element("b", "", MODELS[chat.model] ?? chat.model), chat.prompt || "No system prompt");
+		get("aboutText").replaceChildren(element("b", "", (MODELS[chat.model] ?? chat.model) + effortText(chat.effort)), chat.prompt || "No system prompt");
 		// A number that's being typed stays as it is.
 		const field = get("chatTokens");
 		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
@@ -330,6 +342,21 @@
 		get("failed").hidden = !failed;
 		get("failed").firstChild.textContent = failed ? errors[chat.id] ?? "There's no reply to this message." : "";
 		get("scroller").scrollTop = get("scroller").scrollHeight;
+	}
+
+	function effortText(effort) {
+		if (!effort) {
+			return "";
+		}
+		const name = EFFORT_NAMES[effort];
+		return name === "Off" || name === "On" ? `, Effort ${name.toLowerCase()}` : `, ${name} effort`;
+	}
+
+	// Lists what the picked model accepts.
+	function showEfforts() {
+		const { choices, start } = EFFORTS[get("model").value];
+		get("effort").replaceChildren(...choices.map((effort) => new Option(EFFORT_NAMES[effort], effort)));
+		get("effort").value = start;
 	}
 
 	function goTo(name) {
@@ -441,6 +468,7 @@
 		fitMessage();
 		if (!id) {
 			get("model").selectedIndex = 0;
+			showEfforts();
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("prompt").value = "";
 		}
@@ -487,13 +515,14 @@
 		loadUsage();
 	}
 
-	async function request({ model, prompt, maxTokens, messages }) {
+	async function request({ model, effort, prompt, maxTokens, messages }) {
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
 				method: "POST",
 				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
 				body: JSON.stringify({
 					model,
+					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
 					...(maxTokens ? { max_tokens: maxTokens } : {}),
 					messages: [
 						...(prompt ? [{ role: "system", content: prompt }] : []),
@@ -561,6 +590,7 @@
 	}
 
 	get("model").append(...Object.entries(MODELS).map(([id, name]) => new Option(name, id)));
+	get("model").addEventListener("change", showEfforts);
 	get("login").firstChild.href = WORKER;
 	get("openPrompts").addEventListener("click", () => goTo("prompts"));
 	get("openUsage").addEventListener("click", () => {
@@ -641,6 +671,7 @@
 					id,
 					title: text.replace(/\s+/g, " "),
 					model: get("model").value,
+					effort: get("effort").value,
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
 					messages: [{ role: "user", text, time: Date.now() }],
