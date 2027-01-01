@@ -1,0 +1,3254 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141414">
+<title>Müllbot</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arvo:wght@700&display=swap">
+<style>
+	* { box-sizing: border-box; min-width: 0; }
+	[hidden] { display: none !important; }
+	html { color-scheme: dark; }
+	body { margin: 0; height: 100vh; height: 100dvh; display: flex; overflow: hidden; background: #141414; color: #ededed; font: 16px/1.5 system-ui, sans-serif; }
+	button, input, select, textarea { font: inherit; color: inherit; }
+	button { cursor: pointer; border: 0; border-radius: 10px; background: transparent; }
+	button:disabled { opacity: 0.4; cursor: default; }
+	:focus-visible { outline: 2px solid #ededed; outline-offset: 2px; }
+	a { color: inherit; }
+	::placeholder { color: #9a9a9a; opacity: 1; }
+	svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+	/* On a phone, the sidebar lies over the chat and the shade closes it. */
+	#sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2; width: min(312px, 82vw); display: none; flex-direction: column; gap: 12px; padding: 16px 8px; background: #1c1c1c; border-right: 1px solid #333; }
+	#shade { position: fixed; inset: 0; z-index: 1; display: none; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	.open #sidebar { display: flex; }
+	.open #shade { display: block; }
+	#new { flex: none; margin: 0 8px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #ededed; color: #141414; font-weight: 600; }
+	#selecting, #selectedActions { flex: none; display: flex; gap: 8px; padding: 0 8px; }
+	#selecting button, #selectedActions button { height: 44px; padding: 0 12px; border: 1px solid #484848; background: #2c2c2c; }
+	#selectedActions button { flex: 1; }
+	.tick { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0; padding: 0 12px; font-size: 16px; font-weight: 400; cursor: pointer; }
+	.tick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #ededed; }
+	.tick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#chats { flex: 1; overflow-y: auto; margin: 0; padding: 2px; list-style: none; }
+	#chats li { border-radius: 10px; margin-bottom: 2px; }
+	#chats li.current { background: #2e2e2e; }
+	.row { display: flex; }
+	.pick { flex: 1; height: 52px; padding: 0 4px 0 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.dots { flex: none; width: 44px; display: grid; place-items: center; color: #c8c8c8; }
+	.dots svg { fill: currentColor; stroke: none; }
+	.menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0 6px 6px; }
+	.menu button, dialog button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+	button.delete { color: #ff9d94; }
+
+	#more { flex: none; padding-top: 8px; border-top: 1px solid #333; }
+	#more button { display: block; width: 100%; padding: 12px; text-align: left; font-weight: 500; }
+	#more button.current { background: #2e2e2e; }
+	#amount { float: right; font-weight: 400; color: #b8b8b8; }
+	.bar { display: block; height: 6px; margin-top: 8px; border-radius: 5px; overflow: hidden; background: #3a3a3a; }
+	.bar span { display: block; height: 100%; background: #ededed; }
+
+	#page { flex: 1; display: flex; flex-direction: column; }
+	header { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 8px; border-bottom: 1px solid #2b2b2b; }
+	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; font-weight: 700; }
+	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
+	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
+	select, #tokens, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #tokens, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
+	#prompt, #text, #promptletText { display: block; padding: 12px; resize: vertical; }
+	#keep, #makeDefault { margin-top: 8px; }
+	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
+	.buttons { display: flex; gap: 8px; }
+
+	#left { margin: 0; font-size: 36px; line-height: 1.1; font-weight: 600; }
+	#usage .bar { height: 10px; margin: 12px 0; }
+	#usage p.note { margin: 0; color: #b8b8b8; }
+	#usage dl { margin: 0; border-bottom: 1px solid #2b2b2b; }
+	#usage dl div { display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid #2b2b2b; }
+	#usage dd { margin: 0; font-weight: 500; }
+	#prompts article { padding: 16px; border: 1px solid #333; border-radius: 12px; background: #1c1c1c; }
+	#prompts { gap: 12px; }
+	#models ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
+	#models li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #2b2b2b; }
+	#models li div { flex: 1; overflow-wrap: anywhere; }
+	#models small { display: block; font-size: 14px; color: #b8b8b8; }
+	#models li button { flex: none; }
+	#found:empty { display: none; }
+	#found button.result { flex: 1; padding: 0; text-align: left; display: flex; align-items: center; gap: 12px; }
+	#searchNote { margin: 0; color: #b8b8b8; }
+	h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+	article p { margin: 0 0 12px; font-size: 15px; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.problem { margin: 0; color: #ff9d94; overflow-wrap: anywhere; }
+	#about { padding: 12px 14px; border: 1px solid #333; border-radius: 10px; font-size: 14px; color: #b8b8b8; }
+	#about b { display: block; font-weight: 500; color: #ededed; }
+	#about label { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; font-size: 14px; }
+	#chatTokens { width: 120px; height: 44px; font-size: 16px; }
+	#aboutText, .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.message { margin: 0; }
+	.user { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 18px; background: #2e2e2e; }
+	.cut, .commit { margin: -16px 0 0; font-size: 14px; color: #b8b8b8; overflow-wrap: anywhere; }
+	#waiting { margin: 0; color: #b8b8b8; }
+	#failed p { margin: 0 0 8px; color: #ff9d94; overflow-wrap: anywhere; }
+	#failed button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+
+	/* Under the message box: the chat's line on the left, the key's usage on the right. */
+	#under { display: flex; align-items: center; gap: 12px; min-height: 36px; margin: 4px auto -8px; padding-left: 12px; font-size: 13px; line-height: 1.3; color: #b8b8b8; }
+	#line { flex: 1; margin: 0; }
+	#usageSpot { position: relative; flex: none; }
+	#usageButton { height: 36px; min-width: 96px; display: flex; align-items: center; justify-content: flex-end; padding: 0 4px; color: #b8b8b8; }
+	#usageButton .bar { flex: 1; height: 6px; margin: 0; }
+	#usageButton[aria-expanded="true"] { background: #2c2c2c; }
+	#usagePanel { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 1; width: min(310px, calc(100vw - 24px)); padding: 8px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; color: #ededed; }
+	#panelUsage { display: block; width: 100%; padding: 12px; text-align: left; font-weight: 500; }
+	#panelUsage:hover { background: #2e2e2e; }
+
+	footer { flex: none; padding: 8px 12px 16px; }
+	footer > * { max-width: 720px; margin: 0 auto; }
+	#problem { margin-bottom: 8px; color: #ff9d94; white-space: pre-wrap; overflow-wrap: anywhere; }
+	#form { display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 16px; border: 1px solid #3a3a3a; border-radius: 28px; background: #1f1f1f; }
+	#form:focus-within { border-color: #8a8a8a; }
+	#message { flex: 1; height: 44px; max-height: 164px; padding: 10px 0; border: 0; outline: 0; resize: none; background: transparent; }
+	#form button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+	#form #send, #form #talk { background: #ededed; color: #141414; }
+	#voice { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 16px; border: 1px solid #3a3a3a; border-radius: 28px; background: #1f1f1f; }
+	#voice p { flex: 1; margin: 0; padding: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+	#voice button { flex: none; border-radius: 22px; }
+	#level { flex: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; background: #ededed; }
+	.read { align-self: flex-start; height: 44px; margin: -20px 0 -12px -12px; padding: 0 12px; font-size: 14px; color: #b8b8b8; }
+	#login { text-align: center; padding: 12px; }
+
+	dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid #484848; border-radius: 14px; background: #242424; color: inherit; }
+	dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+	dialog p { margin: 0 0 20px; }
+	dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+
+	/* Settings, the voice lists and the model details page. */
+	.heading { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+	.group { display: flex; flex-direction: column; gap: 12px; }
+	.note { margin: 0; font-size: 14px; color: #b8b8b8; }
+	.settingRows { border-bottom: 1px solid #2b2b2b; }
+	.setting { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 4px 14px 0; text-align: left; border-top: 1px solid #2b2b2b; border-radius: 0; }
+	.setting > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+	.setting small { font-size: 14px; color: #b8b8b8; }
+	.setting b { font-weight: 500; }
+	.setting .cost { font-size: 14px; color: #ededed; }
+	.choices { margin: 0 -12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+	.choice { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; }
+	.choice > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+	.choice[aria-pressed="true"] { background: #1f1f1f; }
+	.choice small { font-size: 14px; color: #b8b8b8; }
+	.choice .name { font-weight: 500; }
+	.choice .cost { font-size: 15px; }
+	.check { flex: none; width: 22px; height: 22px; }
+	.voiceRow { display: flex; align-items: center; gap: 8px; padding-right: 4px; border-radius: 10px; }
+	.voiceRow:has([aria-pressed="true"]) { background: #1f1f1f; }
+	.voiceRow .choice { height: 52px; padding-top: 0; padding-bottom: 0; background: transparent; }
+	.hear { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #484848; border-radius: 22px; background: #2c2c2c; }
+	.withIcon { display: inline-flex; align-items: center; gap: 8px; }
+	.sampleRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	#voiceWide { display: flex; gap: 8px; }
+	#voiceWide select { flex: 1; }
+	#modelCost { margin: 0; font-size: 36px; line-height: 1.1; font-weight: 600; }
+	#modelFacts { margin: 0; border-bottom: 1px solid #2b2b2b; }
+	#modelFacts div { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid #2b2b2b; }
+	#modelFacts dd { margin: 0; font-weight: 500; text-align: right; }
+	#list .open { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0; text-align: left; }
+	#list .open > span { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#list .open small { color: #b8b8b8; }
+	#list .open small.cost { color: #ededed; }
+	.chevron { flex: none; color: #b8b8b8; }
+	#costLine, #effortNote { margin: 8px 0 0; }
+	button.inline { padding: 0; border-radius: 4px; text-decoration: underline; color: #ededed; font-size: inherit; }
+	#back2 { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+	.wideOnly { display: none; }
+	#sortRow { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+	#sortRow h2 { margin: 0; }
+	#sortPart { display: flex; align-items: center; gap: 10px; }
+	#sortPart .note { flex: none; }
+	#sorter { flex: 1; display: flex; gap: 4px; padding: 4px; border: 1px solid #3a3a3a; border-radius: 12px; background: #1f1f1f; }
+	#sorter button { flex: 1; height: 36px; border-radius: 8px; font-size: 15px; }
+	#sorter button[aria-pressed="true"] { background: #ededed; color: #141414; font-weight: 600; }
+	#models li.company { display: block; padding: 16px 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+
+	/* The chat's settings stay under the header once the box at the top of the chat is scrolled past. */
+	#pinSpot { position: relative; height: 0; }
+	#pinned { position: absolute; top: 0; left: 0; right: 0; padding: 0 4px 0 16px; border-bottom: 1px solid #2b2b2b; background: #1c1c1c; font-size: 14px; color: #b8b8b8; }
+	#pinned > div { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 4px; }
+	#pinOpen { align-items: flex-start !important; padding-bottom: 12px; }
+	#pinOpen > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; }
+	#pinModel { font-weight: 500; color: #ededed; }
+	#pinPrompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+	#pinOpen label { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; font-size: 14px; font-weight: 400; }
+	#pinTokens { width: 120px; height: 44px; padding: 0 12px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; font-size: 16px; }
+	#pinLine { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#pinLine b { font-weight: 500; color: #ededed; }
+	.arrow { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+
+	/* The menu of a message: a long-press on a phone, the … button or a right-click on a computer. */
+	#messageShade { position: fixed; inset: 0; z-index: 3; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	.message.lifted { position: relative; z-index: 4; }
+	.user.lifted { background: #3a3a3a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	.assistant.lifted { margin: -10px -12px; padding: 10px 12px; border-radius: 14px; background: #242424; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	#messageMenu, #picker { position: fixed; z-index: 5; box-sizing: border-box; padding: 6px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+	#messageMenu { width: 250px; }
+	#messageMenu button, #pickerList button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0 12px; text-align: left; }
+	#messageMenu button { height: 48px; }
+	#messageMenu button svg { color: #b8b8b8; }
+	#messageMenu button span { flex: 1; }
+	#messageMenu button:hover, #messageMenu button[aria-expanded="true"], #pickerList button:hover:not(:disabled) { background: #2e2e2e; }
+	#picker { width: 330px; max-height: calc(100dvh - 24px); overflow-y: auto; }
+	#picker h2 { margin: 6px 12px 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+	#pickerQuote, #pickerHandle, #pickerTitle, #pickerNote { display: none; }
+	#pickerList button { min-height: 44px; padding-top: 6px; padding-bottom: 6px; flex-direction: column; align-items: flex-start; gap: 0; }
+	#pickerList b { font-weight: 500; }
+	#pickerList small { font-size: 14px; color: #b8b8b8; }
+	#messageMore { position: fixed; z-index: 2; width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #484848; border-radius: 18px; background: #2c2c2c; }
+	#messageMore svg { fill: currentColor; stroke: none; }
+	#toast { position: fixed; left: 50%; bottom: 140px; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 22px; background: #ededed; color: #141414; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	blockquote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid #5a5a5a; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.user.quoted { display: flex; flex-direction: column; gap: 8px; }
+	#quoteBox { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 6px; padding: 10px 4px 10px 12px; border: 1px solid #3a3a3a; border-radius: 16px; background: #1c1c1c; font-size: 14px; }
+	#quoteBox > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+	#quoteLabel { font-size: 13px; color: #b8b8b8; }
+	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
+	#from { display: block; margin-top: 8px; }
+
+	/* Prompts in the sidebar opens to System prompts and Promptlets. */
+	#more #promptsToggle { display: flex; align-items: center; gap: 8px; }
+	#promptsToggle svg { margin-left: auto; color: #b8b8b8; }
+	#promptsToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+	#more .sub { padding-left: 28px; }
+	#promptletCount { float: right; font-weight: 400; color: #b8b8b8; }
+
+	/* Promptlets: the list, a promptlet's page, the tags in a chat and the list that + opens. */
+	.switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: #3a3a3a; }
+	.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #9a9a9a; }
+	[aria-checked="true"] > .switch { background: #ededed; }
+	[aria-checked="true"] > .switch::after { left: 21px; background: #141414; }
+	.toggle { flex: 1; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 14px; text-align: left; color: #b8b8b8; }
+	.toggle[aria-checked="true"] { color: #ededed; }
+	.toggle > span:first-child { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	.toggle small { font-size: 13px; color: #b8b8b8; }
+	#promptletList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+	#promptletList li { border: 1px solid #333; border-radius: 12px; background: #1c1c1c; }
+	#promptletList .row { align-items: center; }
+	#promptletsOn { font-weight: 600; margin-top: -16px; }
+	#promptlets form > div { display: flex; gap: 8px; }
+	#promptlets form button { flex: none; height: 48px; }
+	#promptlet .note { margin-top: 6px; }
+	#promptletOn { flex: 1; border: 1px solid #333; background: #1c1c1c; }
+	#promptletDelete { height: auto; }
+	.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+	.tags > svg { flex: none; color: #b8b8b8; }
+	.tag { height: 28px; padding: 0 10px; border: 1px solid #484848; border-radius: 14px; background: #242424; color: #ededed; font-size: 13px; white-space: nowrap; }
+	.tag.more { display: none; }
+	.plus { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 1px dashed #6a6a6a; border-radius: 14px; }
+	.plus[aria-expanded="true"] { background: #3a3a3a; }
+	#chooserShade { position: fixed; inset: 0; z-index: 4; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	#chooser { position: fixed; z-index: 5; width: 360px; max-height: min(480px, calc(100dvh - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+	#chooserHandle, #chooserTitle { display: none; }
+	#chooserSearch { height: 44px; padding: 0 12px; }
+	#chooserList { flex: 1; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+	#chooserList .heading { margin: 8px 6px 2px; }
+	#chooserList .toggle { width: 100%; min-height: 44px; padding: 6px 6px; }
+	#chooser .note, #chooserProblem { margin: 0 6px; }
+	#chooser button.inline { align-self: flex-start; height: 40px; margin: 0 6px; font-size: 14px; }
+	@media (max-width: 799px) {
+		.tags.compact .tag.extra { display: none; }
+		.tags.compact .tag.more { display: inline-block; }
+		#chooser { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 85dvh; padding: 10px 16px 28px; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+		#chooserHandle { display: block; width: 40px; height: 4px; margin: 0 auto 4px; border-radius: 2px; background: #5a5a5a; }
+		#chooserTitle { display: block; margin: 0; font-size: 17px; font-weight: 600; }
+		#chooserList { margin: 0 -16px; padding: 0 10px; }
+		#chooserList .toggle { min-height: 52px; }
+	}
+	/* A long-press opens the menu in place of the phone's own text selection. */
+	@media (hover: none) {
+		.message { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+	}
+	@media (max-width: 799px) {
+		#picker { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 85dvh; padding: 10px 16px 28px; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+		#picker h2 { margin: 4px 0 8px; }
+		#pickerHandle { display: block; width: 40px; height: 4px; margin: 0 auto 12px; border-radius: 2px; background: #5a5a5a; }
+		#pickerTitle { display: block; margin: 0 0 12px; font-size: 17px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #ededed; }
+		#pickerQuote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 16px; }
+		#pickerList { margin: 0 -12px; }
+		#pickerList button { min-height: 56px; }
+		#pickerNote { display: block; margin: 12px 0 0; }
+	}
+
+	@media (min-width: 800px) {
+		#sidebar { position: static; flex: none; display: flex; width: 300px; }
+		.wideOnly { display: flex; }
+		#sortRow { flex-direction: row; align-items: center; gap: 16px; }
+		#sortRow h2 { flex: 1; }
+		#sorter { flex: none; width: 320px; }
+		.phoneOnly { display: none !important; }
+		.open #shade, #menu { display: none; }
+		header { padding-left: 16px; }
+	}
+	@media (max-width: 799px) {
+		#under { font-size: 12px; }
+	}
+</style>
+
+<nav id="sidebar" aria-label="Sidebar">
+	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
+	<ul id="chats"></ul>
+	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
+	<div id="selectedActions"><button id="exportSelected"></button><button id="deleteSelected" class="delete"></button></div>
+	<div id="more">
+		<button id="openModels">Models</button>
+		<button id="promptsToggle" aria-expanded="false" aria-controls="promptsGroup">Prompts<svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+		<div id="promptsGroup" hidden>
+			<button id="openPrompts" class="sub">System prompts</button>
+			<button id="openPromptlets" class="sub">Promptlets <span id="promptletCount"></span></button>
+		</div>
+		<button id="openUsage">Key usage</button>
+		<button id="openSettings">Settings</button>
+	</div>
+</nav>
+<button id="shade" aria-label="Close the sidebar"></button>
+
+<div id="page">
+	<header>
+		<button id="menu" aria-label="Open the sidebar"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h16"/></svg></button>
+		<button id="back2" aria-label="Back" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M14 4l-7 7 7 7"/></svg></button>
+		<h1 id="title"></h1>
+		<span id="brand">Müllbot</span>
+	</header>
+	<div id="pinSpot">
+		<div id="pinned" hidden>
+			<div id="pinOpen">
+				<div>
+					<span id="pinModel"></span>
+					<span id="pinPrompt"></span>
+					<div id="pinTags" class="tags compact"></div>
+					<label>Max tokens <input id="pinTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
+				</div>
+				<button id="fold" class="arrow" aria-label="Fold the chat's settings" aria-expanded="true"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 14l6-6 6 6"/></svg></button>
+			</div>
+			<div id="pinFolded">
+				<span id="pinLine"></span>
+				<button id="unfold" class="arrow" aria-label="Show the chat's settings" aria-expanded="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 8l6 6 6-6"/></svg></button>
+			</div>
+		</div>
+	</div>
+	<main id="scroller">
+		<div id="setup">
+			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button></p><button id="makeDefault" class="plain">Make default</button></div>
+			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select><p id="effortNote" class="note">More effort means more thinking, which is paid like the reply.</p></div>
+			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
+			<label class="tick" style="padding: 0"><input id="canEdit" type="checkbox" autocomplete="off">Can edit Müllbot</label>
+			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
+			<div>
+				<label for="prompt">System prompt</label>
+				<textarea id="prompt" rows="6" placeholder="Optional. Tell the model how to act in this chat."></textarea>
+				<div id="newTags" class="tags compact"></div>
+				<button id="keep" class="plain">Save this prompt</button>
+			</div>
+		</div>
+		<div id="chat">
+			<div id="about">
+				<div id="aboutText"></div>
+				<div id="chatTags" class="tags compact"></div>
+				<label>Max tokens <input id="chatTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
+			</div>
+			<div id="messages" style="display: contents"></div>
+			<p id="waiting" role="status">Waiting for the reply…</p>
+			<div id="failed"><p role="alert"></p><button>Try again</button></div>
+		</div>
+		<div id="usage">
+			<p id="usageProblem" class="problem" role="alert"></p>
+			<div id="limit">
+				<p id="left"></p>
+				<span class="bar" aria-hidden="true"><span></span></span>
+				<p class="note" id="limitText"></p>
+			</div>
+			<label class="tick" style="padding: 0"><input id="showBar" type="checkbox" autocomplete="off">Show usage on the chat screen</label>
+			<label class="tick" style="padding: 0"><input id="scaleBar" type="checkbox" autocomplete="off">Count the limit as $0.50 lower</label>
+			<p class="note" id="scaleNote">Voice needs $0.50 left on the key. With this on, the bar under the message box is full when only $0.50 is left.</p>
+			<dl id="amounts"></dl>
+			<p class="note" id="utc">Days, weeks and months start at midnight UTC.</p>
+		</div>
+		<div id="models">
+			<div><label for="search">Add a model</label><input id="search" type="search" autocomplete="off" placeholder="Search OpenRouter by name or id"></div>
+			<p id="searchNote" role="status" hidden></p>
+			<div id="modelsFailed" hidden><p class="problem" role="alert"></p><button class="plain" style="margin-top: 8px">Try again</button></div>
+			<ul id="found"></ul>
+			<div>
+				<div id="sortRow"><h2>Your models</h2><div id="sortPart"><span class="note">Sort by</span><div id="sorter" role="group" aria-label="Sort your models"><button data-sort="price">Price</button><button data-sort="name">Name</button><button data-sort="company">Company</button></div></div></div>
+				<ul id="list"></ul>
+			</div>
+		</div>
+		<div id="prompts"></div>
+		<div id="promptlets">
+			<p class="note">The ones that are on get added to every chat. Tap one to turn it on or off everywhere. In a chat, the + after its tags adds or removes them for that chat only.</p>
+			<p id="promptletsOn" class="note"></p>
+			<p id="promptletsProblem" class="problem" role="alert" hidden></p>
+			<ul id="promptletList"></ul>
+			<form id="addPromptlet">
+				<label for="newPromptlet">New promptlet</label>
+				<div><input id="newPromptlet" autocomplete="off" placeholder="A short title, like No caveats"><button class="main">Add</button></div>
+			</form>
+		</div>
+		<div id="promptlet">
+			<div>
+				<label for="promptletTitle">Title</label>
+				<input id="promptletTitle" autocomplete="off">
+				<p class="note">This is all the list and the tags show.</p>
+			</div>
+			<div>
+				<label for="promptletText">What it means</label>
+				<textarea id="promptletText" rows="10" placeholder="Describe what this means, in as much detail as you like."></textarea>
+				<p class="note">The model reads this under the title. It can be several paragraphs. Changes save as you type.</p>
+			</div>
+			<p id="promptletProblem" class="problem" role="alert" hidden></p>
+			<div class="buttons"><button id="promptletOn" class="toggle" role="switch" aria-checked="false"><span>On in every chat</span><span class="switch" aria-hidden="true"></span></button><button id="promptletDelete" class="plain delete">Delete</button></div>
+		</div>
+		<div id="settings">
+			<div class="group">
+				<h2 class="heading">Reading aloud</h2>
+				<p id="speechProblem" class="problem" role="alert" hidden></p>
+				<div class="settingRows phoneOnly">
+					<button id="openSpeakers" class="setting"><span><small>Voice model</small><b id="speakerName"></b><span id="speakerCost" class="cost"></span><small id="speakerRate"></small></span><svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+					<button id="openVoices" class="setting"><span><small>Voice</small><b id="voiceName"></b><span id="voiceCount" class="cost"></span><small>Voices cost the same within a model</small></span><svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+				</div>
+				<div class="group wideOnly">
+					<label style="margin: 0">Voice model</label>
+					<ul id="speakersWide" class="choices"></ul>
+					<button id="allWide" class="plain" style="align-self: flex-start"></button>
+					<label for="voicePick" style="margin: 12px 0 0">Voice</label>
+					<div id="voiceWide"><select id="voicePick" autocomplete="off"></select></div>
+					<p id="voicesWideNote" class="note"></p>
+				</div>
+				<div class="sampleRow"><button id="sample" class="plain withIcon"></button><span id="sampleCost" class="note"></span></div>
+				<p class="note">OpenRouter only reads aloud while at least $0.50 is left on the key.</p>
+			</div>
+			<div class="group">
+				<h2 class="heading">Dictation and conversation</h2>
+				<div class="settingRows"><div class="setting"><span><small>Listening model</small><b>Voxtral Mini Transcribe 3.1</b><span id="listenerCost" class="cost"></span><small id="listenerRate"></small></span></div></div>
+			</div>
+			<p id="basis" class="note"></p>
+		</div>
+		<div id="speakers">
+			<p class="note">Cheapest first. Prices from OpenRouter.</p>
+			<p id="speakersProblem" class="problem" role="alert" hidden></p>
+			<ul id="speakerList" class="choices"></ul>
+			<button id="allPhone" class="plain" style="align-self: flex-start"></button>
+		</div>
+		<div id="voices">
+			<p id="voicesNote" class="note"></p>
+			<p id="voicesProblem" class="problem" role="alert" hidden></p>
+			<ul id="voiceList" class="choices"></ul>
+		</div>
+		<div id="modelPage">
+			<div style="display: flex; flex-direction: column; gap: 4px">
+				<p id="modelId" class="note" style="overflow-wrap: anywhere"></p>
+				<p id="modelCost"></p>
+				<p id="modelBasis" class="note"></p>
+			</div>
+			<dl id="modelFacts"></dl>
+			<p class="note">Prices from OpenRouter. Some providers charge more for the same model.</p>
+			<div class="buttons"><button id="modelDefault" class="main">Make default</button><button id="modelRemove" class="plain">Remove</button></div>
+		</div>
+		<form id="edit">
+			<div><label for="name">Name</label><input id="name" autocomplete="off" required></div>
+			<div><label for="text">System prompt</label><textarea id="text" rows="10" required></textarea></div>
+			<p id="editProblem" class="problem" role="alert" hidden></p>
+			<div class="buttons"><button class="main">Save</button><button id="back" type="button" class="plain">Cancel</button></div>
+		</form>
+	</main>
+	<footer>
+		<div id="problem" role="alert" hidden></div>
+		<div id="quoteBox" hidden>
+			<div><span id="quoteLabel"></span><blockquote id="quoteText"></blockquote></div>
+			<button id="unquote" type="button" aria-label="Remove the quote"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M6 6l10 10M16 6L6 16"/></svg></button>
+		</div>
+		<form id="form">
+			<textarea id="message" rows="1" aria-label="Message" placeholder="Message Müllbot"></textarea>
+			<button id="dictate" type="button" aria-label="Dictate"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5v3"/></svg></button>
+			<button id="talk" type="button" aria-label="Start a conversation"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 8.5v3M6.5 5.5v9M10 3v14M13.5 5.5v9M17 8.5v3"/></svg></button>
+			<button id="send" aria-label="Send"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+		</form>
+		<div id="voice" hidden>
+			<span id="level" aria-hidden="true"></span>
+			<p><span id="voiceText" role="status"></span> <span id="voiceTime"></span></p>
+			<button id="voiceStop" class="plain"></button>
+			<button id="voiceNext" class="main"></button>
+		</div>
+		<div id="login"><a>Log in</a> to chat.</div>
+		<div id="under">
+			<p id="line"></p>
+			<div id="usageSpot">
+				<div id="usagePanel" hidden>
+					<button id="panelUsage">Key usage <span id="amount"></span><span class="bar" aria-hidden="true"><span></span></span></button>
+				</div>
+				<button id="usageButton" type="button" aria-expanded="false" aria-controls="usagePanel"><span class="bar" aria-hidden="true"><span></span></span><span id="usageUsed"></span></button>
+			</div>
+		</div>
+	</footer>
+</div>
+
+<button id="messageShade" aria-label="Close the menu" hidden></button>
+<button id="messageMore" aria-label="Message options" aria-haspopup="menu" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/></svg></button>
+<div id="messageMenu" role="menu" aria-label="Message" hidden>
+	<button id="copyMessage" role="menuitem"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 14V5a1 1 0 0 1 1-1h9"/></svg><span>Copy</span></button>
+	<button id="quoteMessage" role="menuitem"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 8h4v4c0 2-1 3-3 4M13 8h4v4c0 2-1 3-3 4"/></svg><span>Quote</span></button>
+	<button id="sendMessage" role="menuitem" aria-haspopup="dialog" aria-expanded="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M4 11h12M11 5l6 6-6 6"/></svg><span>Send to a new model</span><svg class="wideOnly" aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+</div>
+<div id="picker" role="dialog" aria-labelledby="pickerTitle" hidden>
+	<span id="pickerHandle" aria-hidden="true"></span>
+	<h2 id="pickerTitle">Send to a new model</h2>
+	<blockquote id="pickerQuote"></blockquote>
+	<h2>Pick a model</h2>
+	<div id="pickerList"></div>
+	<p id="pickerNote" class="note">A new chat opens with this message ready to go. You can add a note first.</p>
+</div>
+<div id="toast" role="status" hidden></div>
+<button id="chooserShade" aria-label="Close the promptlets" hidden></button>
+<div id="chooser" role="dialog" aria-labelledby="chooserTitle" hidden>
+	<span id="chooserHandle" aria-hidden="true"></span>
+	<h2 id="chooserTitle">Promptlets in this chat</h2>
+	<p id="chooserNote" class="note"></p>
+	<p id="chooserProblem" class="problem" role="alert" hidden></p>
+	<input id="chooserSearch" type="search" autocomplete="off" placeholder="Search promptlets" aria-label="Search promptlets">
+	<div id="chooserList"></div>
+	<button id="chooserAll" class="inline">Change them for every chat</button>
+</div>
+
+<dialog id="confirm" aria-labelledby="question">
+	<p id="question"></p>
+	<div><button id="cancel" autofocus>Cancel</button><button id="sure"></button></div>
+</dialog>
+
+<script>
+	// The only address the password is sent to.
+	const WORKER = "https://muellbot.dsanosa.workers.dev";
+	// The models a browser starts with. A model is { id, name, efforts }, and efforts holds the choices
+	// and the one it starts on, or is null when there's nothing to choose.
+	const FIRST_MODELS = [
+		{ id: "google/gemma-4-26b-a4b-it", name: "Gemma 4 26B", efforts: { choices: ["off", "on"], start: "off" } },
+		{ id: "anthropic/claude-sonnet-5.6", name: "Claude Sonnet 5.6", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", efforts: { choices: ["low", "medium", "high", "xhigh"], start: "medium" } },
+		{ id: "mistralai/mistral-5-flash", name: "Mistral 5 Flash", efforts: { choices: ["low", "high", "max"], start: "high" } },
+		{ id: "deepseek/deepseek-v4.1-flash-1214", name: "DeepSeek V4.1 Flash", efforts: { choices: ["none", "low", "high", "max"], start: "high" } },
+	];
+	// Public, so it's asked without the key or the password.
+	const ALL_MODELS = "https://openrouter.ai/api/v1/models";
+	// "off" and "on" are for a model without levels. "none" turns off a model that has them.
+	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+	// Every repository's pages share this browser storage, so the names say whose they are.
+	const SAVED_PASSWORD = "muellbot_password";
+	const SAVED_CHATS = "muellbot_chats";
+	const SAVED_PROMPTS = "muellbot_prompts";
+	// Promptlets are { id, title, text, on }, in the order the list shows them. on is whether they're in every chat.
+	const SAVED_PROMPTLETS = "muellbot_promptlets";
+	// The most a chat takes. The list itself can hold any number.
+	const MOST_PROMPTLETS = 15;
+	const SAVED_MODELS = "muellbot_models";
+	const SAVED_DEFAULT = "muellbot_default_model";
+	const SAVED_TOKENS = "muellbot_max_tokens";
+	// "0" when the usage under the message box is hidden.
+	const SAVED_SHOW_USAGE = "muellbot_show_usage";
+	// "1" when the bar under the message box counts the limit as VOICE_RESERVE lower.
+	const SAVED_SCALE_USAGE = "muellbot_scale_usage";
+	// OpenRouter only takes speech requests while at least this much is left on the key.
+	const VOICE_RESERVE = 0.5;
+	// Each chat shows one of these under the message box, picked at random when the chat starts.
+	const LINES = [
+		"AI frequently produces slop.",
+		"Don't forget to touch grass.",
+		"AI is not your friend.",
+		"The trashcan is not a trashcan.",
+	];
+	// What Max tokens starts on until a number has been used.
+	const FIRST_TOKENS = 8000;
+	// The branch that edits go to has its own page.
+	const EDITED_PAGE = "https://daveedlernen.github.io/muellbot/muellbot-edits/";
+	// How often one message can ask the model, so it can't go on forever.
+	const MOST_REQUESTS = 20;
+	// What the model can do in a chat that can edit. The Worker does the work.
+	const TOOLS = [
+		tool("list_files", "Lists the files in the repository of Müllbot, the chat app that this chat is in.", {}),
+		tool("read_file", "Returns the text of one file in Müllbot's repository.", {
+			path: "The file's path, such as site/index.html",
+		}),
+		tool("edit_file", "Replaces one piece of text in a file of Müllbot's repository and commits it to the branch muellbot-edits. "
+			+ "Read the file first. Changes in site/ are published on the branch's own page. Changes to worker/worker.js only work after the user pastes the file into Cloudflare.", {
+			path: "The file's path, such as site/index.html",
+			old_text: "The text to replace, exactly as it is in the file. It has to be in the file exactly once. Leave it empty to create a new file",
+			new_text: "The text to put there",
+			message: "The commit message: one short line that says what changed",
+		}),
+	];
+	// Both are on OpenRouter. This one turns speech into text.
+	const LISTENER = "mistralai/voxtral-mini-transcribe-3-1";
+	// This one reads aloud until another is picked in Settings.
+	const FIRST_SPEAKER = { model: "elevenlabs/eleven-v4-turbo", name: "Eleven v4 Turbo", voice: "sarah", format: "mp3" };
+	// Public, so they're asked without the key or the password. The first has the prices, the second the voices.
+	const SPEECH_MODELS = "https://openrouter.ai/api/v1/models?output_modalities=speech";
+	const SPEECH_VOICES = "https://openrouter.ai/api/v1/audio/speech/models";
+	const LISTENING_MODELS = "https://openrouter.ai/api/v1/models?output_modalities=transcription";
+	// Sound the browser can play, best first.
+	const PLAYABLE = ["mp3", "wav", "aac", "opus", "flac"];
+	// The voice model picked in Settings, as { model, name, voice, format }. voice is null for models without voices.
+	const SAVED_SPEAKER = "muellbot_speaker";
+	// "1" when the chat's settings under the header are folded to one line.
+	const SAVED_FOLDED = "muellbot_settings_folded";
+	// What "Play a sample" reads.
+	const SAMPLE = "Hi, this is how I sound when I read Müllbot's replies aloud.";
+	// Cost estimates use the average reply in the chats, or this many characters before there are replies.
+	const USUAL_REPLY = 1200;
+	// Before there are replies to go by, a chat model's cost is worked out for a reply of this many tokens in a chat of that many.
+	const REPLY_TOKENS = 800;
+	const CHAT_TOKENS = 2000;
+	// How many of the newest replies the averages use.
+	const PAID_REPLIES = 20;
+	// How Models sorts your models: "price", "name" or "company".
+	const SAVED_SORT = "muellbot_model_sort";
+	// Makers whose names aren't just the start of the id with a capital.
+	const COMPANIES = { openai: "OpenAI", mistralai: "Mistral", deepseek: "DeepSeek", "meta-llama": "Meta", "x-ai": "xAI", qwen: "Qwen", moonshotai: "Moonshot AI", "z-ai": "Z.ai", minimax: "MiniMax" };
+	// How many voice models show before "Show all".
+	const FIRST_SPEAKERS = 8;
+	// These are in seconds. In a conversation, the message is sent after this much silence.
+	const PAUSE = 1.5;
+	// Anything shorter is a noise and not speech.
+	const SHORTEST_SPEECH = 0.2;
+	// What's kept from before the first word, so its start isn't cut off.
+	const BEFORE_SPEECH = 0.5;
+	// OpenRouter takes files up to 25 MB, which is about 13 minutes.
+	const LONGEST_RECORDING = 600;
+	// Runs next to the page and hands it the microphone's sound in blocks.
+	const RECORDER = `registerProcessor("recorder", class extends AudioWorkletProcessor {
+		block = new Float32Array(2048);
+		filled = 0;
+		process([[samples]]) {
+			if (samples) {
+				this.block.set(samples, this.filled);
+				this.filled += samples.length;
+				if (this.filled === this.block.length) {
+					this.port.postMessage(this.block);
+					this.filled = 0;
+				}
+			}
+			return true;
+		}
+	})`;
+	const RECORDER_URL = URL.createObjectURL(new Blob([RECORDER], { type: "text/javascript" }));
+	const DOTS = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="4" r="1.75"/><circle cx="10" cy="10" r="1.75"/><circle cx="10" cy="16" r="1.75"/></svg>';
+
+	const get = (id) => document.getElementById(id);
+
+	// The login page puts the password after the "#", which browsers don't send to GitHub.
+	const sent = new URLSearchParams(location.hash.slice(1)).get("password");
+	if (sent) {
+		localStorage.setItem(SAVED_PASSWORD, sent);
+		history.replaceState(null, "", location.pathname + location.search);
+	}
+
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, from, promptlets, messages }. promptlets is
+	// { added, removed }: the ids of promptlets the chat gets besides the menu's, and of the menu's it doesn't. maxTokens is null
+	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. from is the id of the chat
+	// a message was sent from with Send to a new model. A message is
+	// { role, text, time, cut, commits, cost, tokens, quote }. quote is the text of a quoted message, which goes
+	// above the text. cut is true when the reply reached the maximum. cost and tokens
+	// are what OpenRouter charged for a reply, on replies from after costs were saved. commits is on the
+	// user's message that led to them, and a commit is { path, url, message }.
+	// The newest chat is first.
+	let screen = "chat";  // or "usage", "models", "modelPage", "prompts", "edit", "settings", "speakers" or "voices". The new chat screen is "chat" too
+	let current = null;   // the open chat's id, or null on the new chat screen
+	let menu = null;      // the id of the chat whose three dots are open
+	let selected = null;  // the ids of the ticked chats, or null when not selecting
+	let whenSure = null;  // what the dialog does after a yes
+	const waiting = new Set();   // ids of chats that wait for a reply
+	const errors = {};           // why the last request of a chat failed
+	const steps = {};            // what the model is doing in a chat, when it's using a tool
+	let usage = null;            // what the Worker says about the key, or { error }
+	let allModels = null;        // every model on OpenRouter that replies with text, once it has loaded
+	let editing = null;          // the id of the prompt in the form, or null for a new one
+	let cameFrom = "prompts";    // the screen that the form goes back to
+	let voice = null;            // stops the dictation, the conversation or the reading that's going on
+	let voiceNext = null;        // what the right button of the voice bar does
+	let reading = null;          // the time of the message that's being read aloud
+	let sound = null;            // the AudioContext, which browsers only start after a click
+	let speakers = null;         // the voice models, cheapest first, once they've loaded, or { error }
+	let listenerPrice = null;    // what the listening model costs a second, once it's loaded
+	let allSpeakers = false;     // true when the lists show every voice model
+	let sampling = null;         // the voice whose sample is playing, or "" for the picked one
+	let detailsOf = null;        // the id of the model on the details page
+	let aboutGone = false;       // true when the box at the top of the chat has been scrolled past
+	let quoting = null;          // the quote above the message box, as { text, label, from, plain }, or null.
+	                             // plain is true after Send to a new model: with no note, it's sent as a plain message
+	let menuFor = null;          // the message whose menu is open, as { chat, index }, or null
+	let moreFor = null;          // the message the … button is next to
+	let menuOpened = 0;          // when the menu opened, so the click that ends a long-press doesn't close it
+	let pressing = null;         // the long-press that's going on, as { timer, x, y }
+	let toastTimer = null;
+	let promptsOpen = false;     // true when Prompts in the sidebar shows System prompts and Promptlets
+	let promptletOf = null;      // the id of the promptlet whose page is open
+	let promptletMenu = null;    // the id of the promptlet whose three dots are open
+	// What the new chat screen changes from the menu's promptlets: { added, removed }, both lists of ids.
+	let newPromptlets = { added: [], removed: [] };
+	let chooserOpen = false;     // true when the list that + opens is showing
+
+	// Always read from the browser, because another tab can change the chats too.
+	function load() {
+		return JSON.parse(localStorage.getItem(SAVED_CHATS) ?? "[]");
+	}
+
+	function save(chats) {
+		localStorage.setItem(SAVED_CHATS, JSON.stringify(chats));
+	}
+
+	// A saved prompt is { id, name, text }.
+	function loadPrompts() {
+		return JSON.parse(localStorage.getItem(SAVED_PROMPTS) ?? "[]");
+	}
+
+	function loadModels() {
+		return JSON.parse(localStorage.getItem(SAVED_MODELS)) ?? FIRST_MODELS;
+	}
+
+	// What new chats start with, as { id, effort }. It's the first model when none was made the default,
+	// or when that one was removed from the list.
+	function loadDefault() {
+		const models = loadModels();
+		const saved = JSON.parse(localStorage.getItem(SAVED_DEFAULT));
+		const model = models.find(({ id }) => id === saved?.id) ?? models[0];
+		const fits = model.id === saved?.id && model.efforts?.choices.includes(saved.effort);
+		return { id: model.id, effort: fits ? saved.effort : model.efforts?.start ?? "" };
+	}
+
+	// A removed model keeps its name in the chats that use it.
+	function modelName({ model, modelName }) {
+		return modelName ?? FIRST_MODELS.find(({ id }) => id === model)?.name ?? model;
+	}
+
+	// The number of the chat's line in LINES. Chats from before lines were saved get one from their id.
+	function lineOf(chat) {
+		if (Number.isInteger(chat.line)) {
+			return chat.line % LINES.length;
+		}
+		let sum = 0;
+		for (const letter of chat.id) {
+			sum += letter.charCodeAt(0);
+		}
+		return sum % LINES.length;
+	}
+
+	// The line the new chat screen shows, which the chat keeps once its first message is sent.
+	let newLine = randomLine();
+
+	function randomLine() {
+		return Math.floor(Math.random() * LINES.length);
+	}
+
+	// Returns false when the chat has been deleted.
+	function addMessage(id, role, text, cut, spent, quote) {
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === id);
+		if (!chat) {
+			return false;
+		}
+		// cost is in dollars and tokens is [in, out], when OpenRouter said what the reply cost.
+		const paid = Number.isFinite(spent?.cost) ? { cost: spent.cost } : {};
+		const counted = Number.isFinite(spent?.input) && Number.isFinite(spent?.output) ? { tokens: [spent.input, spent.output] } : {};
+		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted, ...(quote ? { quote } : {}) });
+		save(chats);
+		return true;
+	}
+
+	// Adds it to the last message, which is the user's until the reply comes.
+	function addCommit(id, commit) {
+		const chats = load();
+		const message = chats.find((chat) => chat.id === id)?.messages.at(-1);
+		if (message) {
+			message.commits = [...(message.commits ?? []), commit];
+			save(chats);
+		}
+	}
+
+	function tool(name, description, fields) {
+		const properties = Object.fromEntries(Object.entries(fields).map(([field, description]) => [field, { type: "string", description }]));
+		return { type: "function", function: { name, description, parameters: { type: "object", properties, required: Object.keys(fields) } } };
+	}
+
+	function link(className, text, linkText, url) {
+		const made = element("p", className, text);
+		const a = element("a", "", linkText);
+		a.href = url;
+		a.target = "_blank";
+		made.append(a);
+		return made;
+	}
+
+	function element(tag, className, text) {
+		const made = document.createElement(tag);
+		made.className = className;
+		made.textContent = text;
+		return made;
+	}
+
+	function button(className, text, onClick) {
+		const made = element("button", className, text);
+		made.addEventListener("click", onClick);
+		return made;
+	}
+
+	function showList(chats) {
+		if (!chats.length) {
+			selected = null;
+		}
+		// Another tab can have deleted a ticked chat.
+		selected = selected && new Set(chats.map(({ id }) => id).filter((id) => selected.has(id)));
+		showSelecting(chats.length);
+		get("chats").replaceChildren(...chats.map((chat) => {
+			const item = element("li", screen === "chat" && chat.id === current ? "current" : "", "");
+			if (selected) {
+				const row = element("label", "tick", "");
+				const box = document.createElement("input");
+				box.type = "checkbox";
+				box.checked = selected.has(chat.id);
+				box.addEventListener("change", () => {
+					selected[box.checked ? "add" : "delete"](chat.id);
+					showSelecting(chats.length);
+				});
+				row.append(box, element("span", "", chat.title));
+				item.append(row);
+				return item;
+			}
+			const row = element("div", "row", "");
+			const dots = button("dots", "", () => {
+				menu = menu === chat.id ? null : chat.id;
+				showList(load());
+				get("chats").querySelector(`[data-dots="${chat.id}"]`)?.focus();
+			});
+			dots.innerHTML = DOTS;
+			dots.dataset.dots = chat.id;
+			dots.setAttribute("aria-label", "Options for " + chat.title);
+			dots.setAttribute("aria-expanded", menu === chat.id);
+			row.append(button("pick", chat.title, () => open(chat.id)), dots);
+			item.append(row);
+			if (menu === chat.id) {
+				const options = element("div", "menu", "");
+				options.append(
+					button("export", "Export", () => download(chat.id)),
+					button("delete", "Delete", () => {
+						confirm("Are you sure you want to delete this chat?", "Delete", () => remove([chat.id]));
+					}),
+				);
+				item.append(options);
+			}
+			return item;
+		}));
+	}
+
+	// The buttons below the list. "total" is how many chats there are.
+	function showSelecting(total) {
+		get("select").hidden = Boolean(selected) || !total;
+		get("selecting").hidden = !total;
+		get("selectAll").hidden = get("stopSelecting").hidden = get("selectedActions").hidden = !selected;
+		if (!selected) {
+			return;
+		}
+		get("selectAll").textContent = selected.size === total ? "Select none" : "Select all";
+		get("exportSelected").textContent = `Export (${selected.size})`;
+		get("deleteSelected").textContent = `Delete (${selected.size})`;
+		get("exportSelected").disabled = get("deleteSelected").disabled = !selected.size;
+	}
+
+	function count(chats) {
+		return chats === 1 ? "1 chat" : chats + " chats";
+	}
+
+	function confirm(question, yes, action) {
+		get("question").textContent = question;
+		get("sure").textContent = yes;
+		get("sure").className = yes === "Delete" ? "delete" : "";
+		whenSure = action;
+		get("confirm").showModal();
+	}
+
+	function remove(ids) {
+		save(load().filter((chat) => !ids.includes(chat.id)));
+		menu = null;
+		selected = null;
+		if (screen === "chat" && ids.includes(current)) {
+			const side = document.body.classList.contains("open");
+			open(null);
+			document.body.classList.toggle("open", side);
+		} else {
+			showList(load());
+		}
+	}
+
+	function closeSidebar() {
+		document.body.classList.remove("open");
+		selected = null;
+	}
+
+	function show() {
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === current);
+		if (!chat) {
+			current = null;
+		}
+		showList(chats);
+		get("title").textContent = {
+			chat: chat ? chat.title : "New chat",
+			usage: "Key usage",
+			models: "Models",
+			prompts: "System prompts",
+			edit: editing ? "Edit system prompt" : "New system prompt",
+			promptlets: "Promptlets",
+			promptlet: loadPromptlets().find(({ id }) => id === promptletOf)?.title || "Promptlet",
+			settings: "Settings",
+			speakers: "Voice model",
+			voices: "Voice",
+			modelPage: loadModels().find(({ id }) => id === detailsOf)?.name ?? "Model",
+		}[screen];
+		get("setup").hidden = screen !== "chat" || Boolean(chat);
+		get("chat").hidden = screen !== "chat" || !chat;
+		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage", "promptlets", "promptlet"]) {
+			get(name).hidden = screen !== name;
+		}
+		const backTo = { speakers: "settings", voices: "settings", modelPage: "models", promptlet: "promptlets" }[screen];
+		get("back2").hidden = !backTo;
+		get("back2").dataset.to = backTo ?? "";
+		get("menu").style.visibility = backTo ? "hidden" : "";
+		get("menu").style.position = backTo ? "absolute" : "";
+		document.querySelector("footer").hidden = screen !== "chat";
+		get("openModels").className = screen === "models" || screen === "modelPage" ? "current" : "";
+		get("openSettings").className = ["settings", "speakers", "voices"].includes(screen) ? "current" : "";
+		get("openPrompts").className = "sub" + (screen === "prompts" || screen === "edit" ? " current" : "");
+		get("openPromptlets").className = "sub" + (screen === "promptlets" || screen === "promptlet" ? " current" : "");
+		get("promptsGroup").hidden = !promptsOpen;
+		get("promptsToggle").setAttribute("aria-expanded", String(promptsOpen));
+		get("promptletCount").textContent = loadPromptlets().filter(({ on }) => on).length + " on";
+		get("openUsage").className = screen === "usage" ? "current" : "";
+		showUsage();
+		showModels();
+		showPrompts();
+		showPromptlets();
+		showSaved();
+		showTags(get("newTags"), newPromptlets);
+		showSettings();
+		showModelPage();
+		showPromptletPage();
+		showPinned();
+		showChooser();
+		get("send").disabled = get("talk").disabled = waiting.has(current);
+		get("line").textContent = LINES[chat ? lineOf(chat) : newLine];
+		showForm();
+		if (screen !== "chat" || !chat) {
+			return;
+		}
+		get("aboutText").replaceChildren(element("b", "", modelName(chat) + effortText(chat.effort)), chat.prompt || "No system prompt");
+		showTags(get("chatTags"), chat.promptlets);
+		const source = chat.from && chats.find(({ id }) => id === chat.from);
+		if (source) {
+			const from = element("span", "", "Started from ");
+			from.id = "from";
+			from.append(button("inline", source.title, () => open(source.id)));
+			get("aboutText").append(from);
+		}
+		// A number that's being typed stays as it is.
+		const field = get("chatTokens");
+		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
+			field.dataset.chat = chat.id;
+			field.value = chat.maxTokens ?? "";
+		}
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits, quote }, i, messages) => [
+			messageElement(role, text, quote, i, menuFor?.chat === chat.id && menuFor.index === i),
+			...(commits ?? []).map(({ path, url }) => link("commit", `Edited ${path}. `, "See the commit", url)),
+			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
+			...(role === "assistant" && messages[i - 1]?.commits ? [link("commit", "", "Open the edited page", EDITED_PAGE)] : []),
+			...(role === "assistant" ? [readButton(text, time)] : []),
+		]));
+		showReading();
+		get("waiting").hidden = !waiting.has(chat.id);
+		get("waiting").textContent = steps[chat.id] ?? "Waiting for the reply…";
+		// Also when the page was closed before the reply came.
+		const failed = !waiting.has(chat.id) && chat.messages.at(-1).role === "user";
+		get("failed").hidden = !failed;
+		get("failed").firstChild.textContent = failed ? errors[chat.id] ?? "There's no reply to this message." : "";
+		get("scroller").scrollTop = get("scroller").scrollHeight;
+	}
+
+	function effortText(effort) {
+		if (!effort) {
+			return "";
+		}
+		const name = EFFORT_NAMES[effort] ?? effort;
+		return name === "Off" || name === "On" ? `, Effort ${name.toLowerCase()}` : `, ${name} effort`;
+	}
+
+	// Lists what the picked model accepts.
+	function showEfforts() {
+		const efforts = loadModels().find(({ id }) => id === get("model").value).efforts;
+		get("effortPart").hidden = !efforts;
+		get("effort").replaceChildren(...(efforts?.choices ?? []).map((effort) => new Option(EFFORT_NAMES[effort] ?? effort, effort)));
+		const usual = loadDefault();
+		get("effort").value = usual.id === get("model").value ? usual.effort : efforts?.start ?? "";
+		showMakeDefault();
+	}
+
+	function showMakeDefault() {
+		const { id, effort } = loadDefault();
+		get("makeDefault").hidden = id === get("model").value && effort === get("effort").value;
+	}
+
+	// Turns what OpenRouter says about a model's reasoning into its effort choices.
+	function effortsOf(reasoning) {
+		if (!reasoning) {
+			return null;
+		}
+		const { mandatory, default_enabled, default_effort } = reasoning;
+		if (reasoning.supported_efforts === undefined) {
+			return mandatory ? null : { choices: ["off", "on"], start: default_enabled ? "on" : "off" };
+		}
+		// OpenRouter lists the highest first, and null means all of them.
+		const levels = [...(reasoning.supported_efforts ?? ["max", "xhigh", "high", "medium", "low", "minimal"])].reverse()
+			.filter((effort) => effort !== "none");
+		const off = reasoning.supported_efforts?.includes("none") ? "none" : "off";
+		const choices = mandatory ? levels : [off, ...levels];
+		const start = !mandatory && (default_enabled === false || default_effort === "none") ? off
+			: [default_effort, "medium"].find((effort) => choices.includes(effort)) ?? choices.at(-1);
+		return { choices, start };
+	}
+
+	// Fills the Models screen and the dropdown on the new chat screen.
+	function showModels() {
+		const models = loadModels();
+		const picked = get("model").value;
+		get("model").replaceChildren(...models.map(({ id, name }) => new Option(id === loadDefault().id ? name + " (default)" : name, id)));
+		if (models.some(({ id }) => id === picked)) {
+			get("model").value = picked;
+			showMakeDefault();
+		} else {
+			get("model").value = loadDefault().id;
+			showEfforts();
+		}
+		showCostLine();
+		const sort = ["price", "name", "company"].includes(localStorage.getItem(SAVED_SORT)) ? localStorage.getItem(SAVED_SORT) : "price";
+		for (const choice of document.querySelectorAll("#sorter button")) {
+			choice.setAttribute("aria-pressed", String(choice.dataset.sort === sort));
+		}
+		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+		const sorted = [...models].sort({
+			// Models without a price go last.
+			price: (a, b) => (chatDollars(a.id) ?? Infinity) - (chatDollars(b.id) ?? Infinity) || byName(a, b),
+			name: byName,
+			company: (a, b) => companyOf(a.id).localeCompare(companyOf(b.id), undefined, { sensitivity: "base" }) || byName(a, b),
+		}[sort]);
+		get("list").replaceChildren(...sorted.flatMap((model, i) => {
+			const heading = sort === "company" && companyOf(model.id) !== companyOf(sorted[i - 1]?.id ?? "")
+				? [element("li", "company", companyOf(model.id))] : [];
+			const item = element("li", "", "");
+			const opener = button("open", "", () => {
+				detailsOf = model.id;
+				goTo("modelPage");
+			});
+			const words = element("span", "", model.name);
+			const [cost, rate] = chatCost(model.id);
+			words.append(element("small", "cost", cost), element("small", "", rate));
+			opener.append(words);
+			opener.insertAdjacentHTML("beforeend", CHEVRON);
+			item.append(opener);
+			return [...heading, item];
+		}));
+		showFound();
+		showCostLine();
+	}
+
+	function nameAndId({ id, name }) {
+		const made = element("div", "", name);
+		made.append(element("small", "", id));
+		return made;
+	}
+
+	function showFound() {
+		const words = get("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+		const mine = new Set(loadModels().map(({ id }) => id));
+		const found = !words.length ? [] : (allModels ?? []).filter(({ id, fullName }) => {
+			const text = (fullName + " " + id).toLowerCase();
+			return words.every((word) => text.includes(word));
+		});
+		get("searchNote").textContent = allModels ? "No model matches." : "Loading OpenRouter's models…";
+		get("searchNote").hidden = !words.length || found.length > 0 || !get("modelsFailed").hidden;
+		get("found").replaceChildren(...found.map((model) => {
+			const item = element("li", "", "");
+			const add = button("result", "", () => {
+				const { id, name, efforts } = model;
+				const models = loadModels();
+				if (!models.some((other) => other.id === id)) {
+					saveModels([...models, { id, name, efforts }]);
+				}
+			});
+			add.disabled = mine.has(model.id);
+			add.append(nameAndId(model), element("span", "", add.disabled ? "Added" : "Add"));
+			item.append(add);
+			return item;
+		}));
+	}
+
+	function saveModels(models) {
+		// The last model stays, also when another tab removed the others.
+		if (!models.length) {
+			return show();
+		}
+		try {
+			localStorage.setItem(SAVED_MODELS, JSON.stringify(models));
+		} catch {
+			alertModels("This browser has no room left to save the models. Delete a chat and try again.", false);
+			return;
+		}
+		if (allModels) {
+			get("modelsFailed").hidden = true;
+		}
+		showModels();
+	}
+
+	function alertModels(text, canRetry) {
+		get("modelsFailed").firstChild.textContent = text;
+		get("modelsFailed").lastChild.hidden = !canRetry;
+		get("modelsFailed").hidden = false;
+	}
+
+	async function loadAllModels() {
+		get("modelsFailed").hidden = true;
+		showFound();
+		if (allModels) {
+			return;
+		}
+		try {
+			const reply = await fetch(ALL_MODELS);
+			const { data } = await reply.json();
+			allModels = data.filter(({ architecture }) => architecture.output_modalities.includes("text")).map(({ id, name, reasoning, pricing, context_length }) => ({
+				id,
+				pricing,
+				context: context_length,
+				fullName: name,
+				// Without the company, which is in the id.
+				name: FIRST_MODELS.find((model) => model.id === id)?.name ?? name.replace(/^[^:]+: /, "").trim(),
+				efforts: effortsOf(reasoning),
+			}));
+		} catch {
+			alertModels("OpenRouter's model list didn't load.", true);
+		}
+		// The prices came with the list.
+		showModels();
+		showModelPage();
+	}
+
+	function closePanel() {
+		get("usagePanel").hidden = true;
+		get("usageButton").setAttribute("aria-expanded", "false");
+	}
+
+	function goTo(name) {
+		stopVoice();
+		closePanel();
+		closeMessageMenu();
+		closeChooser();
+		screen = name;
+		promptsOpen ||= ["prompts", "edit", "promptlets", "promptlet"].includes(name);
+		if (!["promptlets", "promptlet"].includes(name)) {
+			promptletMenu = null;
+		}
+		menu = null;
+		closeSidebar();
+		show();
+		get("scroller").scrollTop = 0;
+	}
+
+	function dollars(amount) {
+		return amount > 0 && amount < 0.01 ? "<$0.01" : "$" + amount.toFixed(2);
+	}
+
+	function showUsage() {
+		const known = Boolean(usage && !usage.error);
+		const limited = known && usage.limit !== null;
+		// With a limit that resets, this is only what counts toward it now.
+		const used = limited ? usage.limit - usage.limit_remaining : usage?.usage;
+		// The bar under the message box and its panel can count the limit as VOICE_RESERVE lower.
+		const scaled = limited && localStorage.getItem(SAVED_SCALE_USAGE) === "1";
+		const chatLimit = scaled ? Math.max(0, usage.limit - VOICE_RESERVE) : usage?.limit;
+		const share = limited ? (chatLimit > 0 ? 100 * used / chatLimit : 100) : 0;
+		const percent = share > 0 && share < 1 ? "<1%" : Math.round(share) + "%";
+		get("amount").textContent = !known ? "" : limited ? `${dollars(used)} of ${dollars(chatLimit)} · ${percent}` : dollars(used) + " used";
+		for (const bar of document.querySelectorAll(".bar")) {
+			const top = bar.closest("#usageSpot") ? chatLimit : usage?.limit;
+			bar.hidden = !limited;
+			bar.firstChild.style.width = limited && top > 0 ? Math.min(100, 100 * used / top) + "%" : "100%";
+		}
+		get("scaleBar").checked = localStorage.getItem(SAVED_SCALE_USAGE) === "1";
+		// The usage under the message box, which the Key usage screen can hide.
+		const showBar = localStorage.getItem(SAVED_SHOW_USAGE) !== "0";
+		get("showBar").checked = showBar;
+		get("usageButton").hidden = !known || !showBar;
+		get("usageButton").setAttribute("aria-label", "Key usage: " + get("amount").textContent);
+		get("usageUsed").textContent = known && !limited ? dollars(used) + " used" : "";
+		if (get("usageButton").hidden) {
+			closePanel();
+		}
+		get("usageProblem").textContent = usage ? usage.error ?? "" : "";
+		get("usageProblem").hidden = !usage?.error;
+		for (const id of ["limit", "amounts", "utc"]) {
+			get(id).hidden = !known;
+		}
+		if (!known) {
+			return;
+		}
+		const resets = { daily: "The limit resets every day.", weekly: "The limit resets every week.", monthly: "The limit resets every month." };
+		get("left").textContent = limited ? dollars(usage.limit_remaining) + " left" : dollars(used) + " used";
+		get("limitText").textContent = limited
+			? `${dollars(used)} of the ${dollars(usage.limit)} limit is used. ${resets[usage.limit_reset] ?? "The limit doesn't reset."}`
+			: "This key has no limit.";
+		get("amounts").replaceChildren(...[
+			["Today", usage.usage_daily], ["This week", usage.usage_weekly], ["This month", usage.usage_monthly], ["All time", usage.usage],
+		].map(([name, amount]) => {
+			const row = document.createElement("div");
+			row.append(element("dt", "", name), element("dd", "", dollars(amount)));
+			return row;
+		}));
+	}
+
+	async function loadUsage() {
+		const password = localStorage.getItem(SAVED_PASSWORD);
+		if (!password) {
+			usage = { error: "Log in to see the usage." };
+			showUsage();
+			return;
+		}
+		try {
+			const reply = await fetch(WORKER + "/key", { headers: { "Authorization": "Bearer " + password } });
+			const body = await reply.json();
+			usage = reply.ok ? body
+				: { error: reply.status === 404 ? "The Worker can't show the usage yet. It needs the new worker.js." : body.worker };
+		} catch {
+			usage = { error: "The Worker didn't answer." };
+		}
+		showUsage();
+	}
+
+	function showPrompts() {
+		get("prompts").replaceChildren(button("plain", "New prompt", () => edit(null, "", "prompts")), ...loadPrompts().map((prompt) => {
+			const card = document.createElement("article");
+			const buttons = element("div", "buttons", "");
+			buttons.append(
+				button("main", "Start chat", () => {
+					open(null);
+					get("prompt").value = prompt.text;
+					showSaved();
+				}),
+				button("plain", "Edit", () => edit(prompt, prompt.text, "prompts")),
+			);
+			card.append(element("h2", "", prompt.name), element("p", "", prompt.text), buttons);
+			return card;
+		}));
+	}
+
+	// The dropdown on the new chat screen shows which saved prompt is in the box.
+	function showSaved() {
+		const prompts = loadPrompts();
+		const text = get("prompt").value.trim();
+		// Two prompts can have the same text, so the picked one goes first.
+		const picked = prompts.find((prompt) => prompt.id === get("saved").value && prompt.text === text) ?? prompts.find((prompt) => prompt.text === text);
+		get("saved").replaceChildren(new Option("None", ""), ...prompts.map((prompt) => new Option(prompt.name, prompt.id)));
+		get("saved").value = picked ? picked.id : "";
+		get("keep").hidden = !text || Boolean(picked);
+	}
+
+	function loadPromptlets() {
+		return JSON.parse(localStorage.getItem(SAVED_PROMPTLETS) ?? "[]");
+	}
+
+	function savePromptlets(promptlets) {
+		localStorage.setItem(SAVED_PROMPTLETS, JSON.stringify(promptlets));
+	}
+
+	// The promptlets a chat gets, in list order: the ones on in the menu, less the ones the chat removed,
+	// and the ones the chat added. changes is the chat's { added, removed }, or nothing for the menu's.
+	function activePromptlets(changes) {
+		const added = new Set(changes?.added ?? []);
+		const removed = new Set(changes?.removed ?? []);
+		return loadPromptlets().filter(({ id, on }) => added.has(id) || (on && !removed.has(id))).slice(0, MOST_PROMPTLETS);
+	}
+
+	// What the model reads after the system prompt: each promptlet's title as a heading, then what it means.
+	function promptletsPart(changes) {
+		return activePromptlets(changes).map(({ title, text }) => `## ${title || "Untitled"}` + (text.trim() ? "\n\n" + text.trim() : "")).join("\n\n");
+	}
+
+	function systemPrompt(chat) {
+		return [chat.prompt, promptletsPart(chat.promptlets)].filter(Boolean).join("\n\n");
+	}
+
+	function promptletsText(number, before = "") {
+		return number ? before + (number === 1 ? "1 promptlet" : number + " promptlets") : "";
+	}
+
+	// The tags under a system prompt, and the + that opens the list. changes is the chat's, or the new chat screen's.
+	function showTags(place, changes) {
+		const all = loadPromptlets();
+		place.hidden = !all.length;
+		if (!all.length) {
+			return;
+		}
+		const active = activePromptlets(changes);
+		const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+		icon.setAttribute("aria-hidden", "true");
+		icon.setAttribute("width", "16");
+		icon.setAttribute("height", "16");
+		icon.setAttribute("viewBox", "0 0 22 22");
+		icon.innerHTML = '<rect x="2" y="4" width="18" height="6" rx="3"/><circle cx="15" cy="7" r="1.5"/><rect x="2" y="12" width="18" height="6" rx="3"/><circle cx="7" cy="15" r="1.5"/>';
+		const tags = active.map(({ title }, i) => button("tag" + (i >= 2 ? " extra" : ""), title || "Untitled", (event) => openChooser(event.currentTarget)));
+		if (active.length > 2) {
+			tags.push(button("tag more", `+${active.length - 2} more`, (event) => openChooser(event.currentTarget)));
+		}
+		const plus = button("plus", "", (event) => openChooser(event.currentTarget));
+		plus.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>';
+		plus.setAttribute("aria-label", "Add or remove promptlets in this chat");
+		plus.setAttribute("aria-expanded", String(chooserOpen));
+		place.replaceChildren(icon, ...tags, plus);
+	}
+
+	// The list of promptlets in the menu.
+	function showPromptlets() {
+		const promptlets = loadPromptlets();
+		const on = promptlets.filter(({ on }) => on).length;
+		get("promptletsOn").textContent = `${on} on · a chat takes ${MOST_PROMPTLETS} at most`;
+		get("promptletList").replaceChildren(...promptlets.map((promptlet) => {
+			const item = document.createElement("li");
+			item.addEventListener("contextmenu", (event) => {
+				event.preventDefault();
+				promptletMenu = promptlet.id;
+				showPromptlets();
+			});
+			const row = element("div", "row", "");
+			const toggle = switchButton(promptlet.title || "Untitled", "", promptlet.on, () => turnOn(promptlet.id, !promptlet.on));
+			const dots = button("dots", "", () => {
+				promptletMenu = promptletMenu === promptlet.id ? null : promptlet.id;
+				showPromptlets();
+				get("promptletList").querySelector(`[data-dots="${promptlet.id}"]`)?.focus();
+			});
+			dots.innerHTML = DOTS;
+			dots.dataset.dots = promptlet.id;
+			dots.setAttribute("aria-label", "Options for " + (promptlet.title || "Untitled"));
+			dots.setAttribute("aria-expanded", String(promptletMenu === promptlet.id));
+			row.append(toggle, dots);
+			item.append(row);
+			if (promptletMenu === promptlet.id) {
+				const options = element("div", "menu", "");
+				options.append(
+					button("", "Edit", () => openPromptlet(promptlet.id)),
+					button("delete", "Delete", () => deletePromptlet(promptlet.id)),
+				);
+				item.append(options);
+			}
+			return item;
+		}));
+	}
+
+	function switchButton(text, small, on, onClick) {
+		const made = button("toggle", "", onClick);
+		made.setAttribute("role", "switch");
+		made.setAttribute("aria-checked", String(on));
+		const words = element("span", "", "");
+		words.append(element("span", "", text));
+		if (small) {
+			words.append(element("small", "", small));
+		}
+		const track = element("span", "switch", "");
+		track.setAttribute("aria-hidden", "true");
+		made.append(words, track);
+		return made;
+	}
+
+	// Turns a promptlet on or off in the menu, which is every chat. Returns false when it can't.
+	function turnOn(id, on) {
+		const promptlets = loadPromptlets();
+		const promptlet = promptlets.find((promptlet) => promptlet.id === id);
+		const problem = get(screen === "promptlet" ? "promptletProblem" : "promptletsProblem");
+		problem.hidden = true;
+		if (!promptlet) {
+			return false;
+		}
+		if (on && promptlets.filter(({ on }) => on).length >= MOST_PROMPTLETS) {
+			problem.textContent = `${MOST_PROMPTLETS} are on, which is the most a chat takes. Turn one off first.`;
+			problem.hidden = false;
+			return false;
+		}
+		promptlet.on = on;
+		if (!storePromptlets(promptlets, problem)) {
+			return false;
+		}
+		show();
+		return true;
+	}
+
+	function storePromptlets(promptlets, problem) {
+		try {
+			savePromptlets(promptlets);
+			return true;
+		} catch {
+			problem.textContent = "This browser has no room left to save the promptlets. Delete a chat and try again.";
+			problem.hidden = false;
+			return false;
+		}
+	}
+
+	function openPromptlet(id) {
+		const promptlet = loadPromptlets().find((promptlet) => promptlet.id === id);
+		if (!promptlet) {
+			return;
+		}
+		promptletOf = id;
+		promptletMenu = null;
+		get("promptletTitle").value = promptlet.title;
+		get("promptletText").value = promptlet.text;
+		get("promptletProblem").hidden = true;
+		goTo("promptlet");
+	}
+
+	function showPromptletPage() {
+		const promptlet = loadPromptlets().find(({ id }) => id === promptletOf);
+		if (screen === "promptlet" && !promptlet) {
+			// Deleted in another tab.
+			screen = "promptlets";
+			return show();
+		}
+		get("promptletOn").setAttribute("aria-checked", String(Boolean(promptlet?.on)));
+	}
+
+	function savePromptletPage() {
+		const promptlets = loadPromptlets();
+		const promptlet = promptlets.find(({ id }) => id === promptletOf);
+		if (!promptlet) {
+			return;
+		}
+		promptlet.title = get("promptletTitle").value.trim();
+		promptlet.text = get("promptletText").value;
+		get("promptletProblem").hidden = true;
+		if (storePromptlets(promptlets, get("promptletProblem"))) {
+			get("title").textContent = promptlet.title || "Promptlet";
+			showList(load());
+		}
+	}
+
+	function deletePromptlet(id) {
+		const promptlet = loadPromptlets().find((promptlet) => promptlet.id === id);
+		if (!promptlet) {
+			return;
+		}
+		confirm(`Delete the promptlet ${promptlet.title || "Untitled"}? Chats that use it stop getting it.`, "Delete", () => {
+			storePromptlets(loadPromptlets().filter((promptlet) => promptlet.id !== id), get("promptletsProblem"));
+			promptletMenu = null;
+			if (screen === "promptlet") {
+				goTo("promptlets");
+			} else {
+				show();
+			}
+		});
+	}
+
+	// The list that the tags and + open: this chat's promptlets, then the rest, each with a switch.
+	function openChooser(from) {
+		chooserOpen = true;
+		get("chooserSearch").value = "";
+		get("chooserProblem").hidden = true;
+		const chooser = get("chooser");
+		chooser.hidden = false;
+		showChooser();
+		const wide = matchMedia("(min-width: 800px)").matches;
+		get("chooserShade").hidden = wide;
+		if (wide && from) {
+			const box = from.getBoundingClientRect();
+			const width = chooser.offsetWidth;
+			chooser.style.left = Math.max(8, Math.min(box.left, innerWidth - width - 8)) + "px";
+			const below = box.bottom + 8;
+			chooser.style.top = (below + chooser.offsetHeight < innerHeight - 8 ? below : Math.max(8, box.top - 8 - chooser.offsetHeight)) + "px";
+		}
+		for (const plus of document.querySelectorAll(".plus")) {
+			plus.setAttribute("aria-expanded", "true");
+		}
+		(wide ? get("chooserSearch") : get("chooserList").querySelector("button"))?.focus({ preventScroll: true });
+	}
+
+	function closeChooser() {
+		if (!chooserOpen) {
+			return;
+		}
+		chooserOpen = false;
+		get("chooser").hidden = true;
+		get("chooserShade").hidden = true;
+		for (const plus of document.querySelectorAll(".plus")) {
+			plus.setAttribute("aria-expanded", "false");
+		}
+	}
+
+	// The open chat's { added, removed }, or the new chat screen's.
+	function chooserChanges() {
+		return current ? load().find(({ id }) => id === current)?.promptlets : newPromptlets;
+	}
+
+	function showChooser() {
+		if (!chooserOpen) {
+			return;
+		}
+		const all = loadPromptlets();
+		const active = activePromptlets(chooserChanges());
+		const here = new Set(active.map(({ id }) => id));
+		const search = get("chooserSearch").value.trim().toLowerCase();
+		const fits = ({ title }) => !search || (title || "Untitled").toLowerCase().includes(search);
+		get("chooserNote").textContent = `${active.length} of ${MOST_PROMPTLETS} on. Switch one on to add it, off to remove it. Only this chat changes.`;
+		const section = (name, promptlets) => promptlets.length ? [element("h2", "heading", name), ...promptlets.map((promptlet) =>
+			switchButton(promptlet.title || "Untitled", here.has(promptlet.id) ? "" : promptlet.on ? "On in the menu, removed here" : "Off in the menu",
+				here.has(promptlet.id), () => changeInChat(promptlet.id, !here.has(promptlet.id))))] : [];
+		const list = [...section("In this chat", active.filter(fits)), ...section("Add", all.filter((promptlet) => !here.has(promptlet.id) && fits(promptlet)))];
+		get("chooserList").replaceChildren(...(list.length ? list : [element("p", "note", all.length ? "No promptlet has that in its title." : "There are no promptlets yet.")]));
+	}
+
+	// Adds a promptlet to the open chat, or to the new chat screen, or removes it.
+	function changeInChat(id, on) {
+		get("chooserProblem").hidden = true;
+		if (on && activePromptlets(chooserChanges()).length >= MOST_PROMPTLETS) {
+			get("chooserProblem").textContent = `This chat has ${MOST_PROMPTLETS}, which is the most it takes. Switch one off first.`;
+			get("chooserProblem").hidden = false;
+			return;
+		}
+		const chats = load();
+		const chat = current && chats.find(({ id }) => id === current);
+		const changes = current ? { added: [...(chat?.promptlets?.added ?? [])], removed: [...(chat?.promptlets?.removed ?? [])] } : newPromptlets;
+		const menuOn = loadPromptlets().find((promptlet) => promptlet.id === id)?.on;
+		changes.added = changes.added.filter((other) => other !== id);
+		changes.removed = changes.removed.filter((other) => other !== id);
+		if (on && !menuOn) {
+			changes.added.push(id);
+		} else if (!on && menuOn) {
+			changes.removed.push(id);
+		}
+		if (current) {
+			if (!chat) {
+				return closeChooser();
+			}
+			chat.promptlets = changes;
+			try {
+				save(chats);
+			} catch {
+				get("chooserProblem").textContent = "This browser has no room left to save that. Delete a chat and try again.";
+				get("chooserProblem").hidden = false;
+				return;
+			}
+		}
+		const place = document.activeElement?.closest?.("#chooserList") ? [...get("chooserList").querySelectorAll("button")].indexOf(document.activeElement) : -1;
+		show();
+		showChooser();
+		if (place >= 0) {
+			get("chooserList").querySelectorAll("button")[place]?.focus({ preventScroll: true });
+		}
+	}
+
+	function edit(prompt, text, from) {
+		editing = prompt ? prompt.id : null;
+		cameFrom = from;
+		get("name").value = prompt ? prompt.name : "";
+		get("text").value = text;
+		get("editProblem").hidden = true;
+		goTo("edit");
+	}
+
+	function open(id) {
+		stopVoice();
+		closePanel();
+		closeMessageMenu();
+		quoting = null;
+		screen = "chat";
+		current = id;
+		menu = null;
+		closeSidebar();
+		get("problem").hidden = true;
+		get("message").value = "";
+		fitMessage();
+		if (!id) {
+			newLine = randomLine();
+			showModels();
+			get("model").value = loadDefault().id;
+			showEfforts();
+			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
+			get("canEdit").checked = false;
+			get("prompt").value = "";
+			newPromptlets = { added: [], removed: [] };
+		}
+		closeChooser();
+		show();
+	}
+
+	// Shows what's wrong and returns false when Max tokens can't be used.
+	function checkTokens() {
+		const fine = get(current ? "chatTokens" : "tokens").checkValidity();
+		get("problem").textContent = fine ? "" : "Max tokens has to be a whole number of 1 or more, or empty.";
+		get("problem").hidden = fine;
+		return fine;
+	}
+
+	// Adds the user's message to the open chat, or to a new one. Returns false when that didn't work.
+	function send(text, quote) {
+		if (waiting.has(current) || !checkTokens()) {
+			return false;
+		}
+		try {
+			if (!current || !addMessage(current, "user", text, undefined, undefined, quote)) {
+				const id = crypto.randomUUID();
+				const line = newLine;
+				newLine = randomLine();
+				save([{
+					id,
+					line,
+					title: [quote, text].filter(Boolean).join(" ").replace(/^[>\s]+/, "").replace(/\s+/g, " "),
+					model: get("model").value,
+					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
+					effort: get("effort").value || undefined,
+					prompt: get("prompt").value.trim(),
+					maxTokens: get("tokens").valueAsNumber || null,
+					canEdit: get("canEdit").checked || undefined,
+					...(newPromptlets.added.length || newPromptlets.removed.length ? { promptlets: newPromptlets } : {}),
+					from: quoting?.from,
+					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}) }],
+				}, ...load()]);
+				current = id;
+			}
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the message. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return false;
+		}
+		get("problem").hidden = true;
+		return true;
+	}
+
+	async function ask(id) {
+		const chat = load().find((chat) => chat.id === id);
+		if (!chat || waiting.has(id)) {
+			return;
+		}
+		waiting.add(id);
+		delete errors[id];
+		show();
+		if (chat.maxTokens) {
+			try {
+				localStorage.setItem(SAVED_TOKENS, chat.maxTokens);
+			} catch {
+				// Without room for it, the next new chat starts on the number from before.
+			}
+		}
+		const { text, cut, error, spent } = await request(chat);
+		waiting.delete(id);
+		delete steps[id];
+		if (error) {
+			errors[id] = error;
+		} else {
+			try {
+				addMessage(id, "assistant", text, cut, spent);
+			} catch {
+				errors[id] = "The reply came, but this browser has no room left to save it. Delete a chat and try again.";
+			}
+		}
+		if (screen === "chat" && current === id) {
+			show();
+		}
+		loadUsage();
+	}
+
+	// Asks the model, and again after each time it used tools, until it replies with text.
+	async function request(chat) {
+		const work = [];   // the model's tool calls and their results, which aren't saved
+		// What all the requests for this reply cost, as OpenRouter counts it. Stays unknown if one didn't say.
+		let spent = { cost: 0, input: 0, output: 0 };
+		for (let i = 0; i < MOST_REQUESTS; i++) {
+			const { message, cut, error, spent: more } = await askModel(chat, work);
+			if (error) {
+				return { error };
+			}
+			for (const part of ["cost", "input", "output"]) {
+				spent[part] += more[part];
+			}
+			const calls = chat.canEdit ? message.tool_calls ?? [] : [];
+			if (cut && (calls.length || (chat.canEdit && !message.content))) {
+				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
+			}
+			if (!calls.length) {
+				return message.content ? { text: message.content, cut, spent }
+					: { error: cut ? "The model used the whole reply length on thinking." : "The model sent back no text (status 200)." };
+			}
+			// Some models need their reasoning back to go on after a tool.
+			const { content, tool_calls, reasoning_details } = message;
+			work.push({ role: "assistant", content, tool_calls, reasoning_details });
+			for (const call of calls) {
+				// Deleting the chat stops the work.
+				if (!load().some(({ id }) => id === chat.id)) {
+					return { error: "This chat was deleted." };
+				}
+				const { result, error } = await useTool(chat.id, call.function);
+				if (error) {
+					return { error };
+				}
+				work.push({ role: "tool", tool_call_id: call.id, content: result });
+			}
+			showStep(chat.id);
+		}
+		return { error: `The model stopped after ${MOST_REQUESTS} requests without finishing. Edits it made before that are on the branch.` };
+	}
+
+	async function askModel(chat, work) {
+		const { model, effort, maxTokens, canEdit, messages } = chat;
+		const system = systemPrompt(chat);
+		try {
+			const reply = await fetch(WORKER + "/chat/completions", {
+				method: "POST",
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				body: JSON.stringify({
+					model,
+					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
+					...(maxTokens ? { max_tokens: maxTokens } : {}),
+					...(canEdit ? { tools: TOOLS } : {}),
+					messages: [
+						...(system ? [{ role: "system", content: system }] : []),
+						...messages.map((message) => ({ role: message.role, content: withQuote(message) + commitNote(message.commits) })),
+						...work,
+					],
+				}),
+			});
+			const body = await reply.json();
+			if (reply.status === 401) {
+				// The password was changed in the Worker, so the page asks for the login again.
+				localStorage.removeItem(SAVED_PASSWORD);
+			}
+			const choice = body.choices?.[0];
+			if (reply.ok && choice?.message) {
+				// OpenRouter says in each answer what it charged and how many tokens went in and out.
+				const { cost, prompt_tokens, completion_tokens } = body.usage ?? {};
+				const spent = { cost: Number(cost), input: Number(prompt_tokens), output: Number(completion_tokens) };
+				return { message: choice.message, cut: choice.finish_reason === "length" || undefined, spent };
+			}
+			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
+		} catch {
+			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	// Tells the model in later requests what it has already changed.
+	function commitNote(commits) {
+		return commits ? "\n\n[Added by Müllbot: you made these commits after this message: "
+			+ commits.map(({ path, message }) => `${path} (${message})`).join(", ") + "]" : "";
+	}
+
+	// Returns { result } for the model, or { error } when the work can't go on.
+	async function useTool(id, { name, arguments: json }) {
+		let input;
+		try {
+			input = JSON.parse(json || "{}") ?? {};
+		} catch {
+			return { result: "The arguments aren't valid JSON." };
+		}
+		const { path, old_text, new_text, message } = input;
+		switch (name) {
+			case "list_files": {
+				showStep(id, "Listing the files…");
+				const { body, error } = await askWorker("/files");
+				return error ? { error } : { result: body.refused ?? body.files.join("\n") };
+			}
+			case "read_file": {
+				showStep(id, `Reading ${path}…`);
+				const { body, error } = await askWorker("/file?path=" + encodeURIComponent(path));
+				return error ? { error } : { result: body.refused ?? body.text };
+			}
+			case "edit_file": {
+				showStep(id, `Editing ${path}…`);
+				const { body, error } = await askWorker("/edit", { path, old: old_text, new: new_text, message });
+				if (error || body.refused) {
+					return error ? { error } : { result: body.refused };
+				}
+				try {
+					addCommit(id, { ...body.commit, message: message || "Edit " + path });
+				} catch {
+					return { error: `${path} was edited, but this browser has no room left to save that. Delete a chat and try again.` };
+				}
+				showStep(id);
+				return { result: "Committed." };
+			}
+			default:
+				return { result: `There's no tool ${name}.` };
+		}
+	}
+
+	async function askWorker(path, data) {
+		try {
+			const reply = await fetch(WORKER + path, {
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				...(data ? { method: "POST", body: JSON.stringify(data) } : {}),
+			});
+			const body = await reply.json();
+			if (reply.status === 401) {
+				localStorage.removeItem(SAVED_PASSWORD);
+			}
+			return reply.ok ? { body }
+				: { error: reply.status === 404 ? "The Worker can't edit Müllbot yet. It needs the new worker.js." : body.worker };
+		} catch {
+			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	function showStep(id, text) {
+		steps[id] = text;
+		if (screen === "chat" && current === id) {
+			show();
+		}
+	}
+
+	// For example 2026-12-31_21h30, in this device's time zone.
+	function stamp(time) {
+		const date = new Date(time);
+		const two = (number) => String(number).padStart(2, "0");
+		return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}_${two(date.getHours())}h${two(date.getMinutes())}`;
+	}
+
+	function markdown(chat) {
+		const { model, prompt, messages } = chat;
+		let turn = 0;
+		const turns = messages.map((message) => {
+			const { role, time, commits } = message;
+			turn += role === "user" ? 1 : 0;
+			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${withQuote(message)}`
+				+ (commits ?? []).map(({ path, url }) => `\n\nEdited ${path}: ${url}`).join("");
+		});
+		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
+		const promptlets = promptletsPart(chat.promptlets);
+		return ["# System Prompt", prompt || "None", ...(promptlets ? ["# Promptlets", promptlets.replace(/^## /gm, "### ")] : []), "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
+	}
+
+	function download(id) {
+		const chat = load().find((chat) => chat.id === id);
+		if (!chat) {
+			return show();
+		}
+		saveFile(fileName(chat) + ".md", markdown(chat), "text/markdown");
+		menu = null;
+		showList(load());
+	}
+
+	// The title without the characters that file names can't have.
+	function fileName({ title }) {
+		return [...title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "")].slice(0, 80).join("").replace(/^[. ]+|[. ]+$/g, "") || "chat";
+	}
+
+	function saveFile(name, content, type) {
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(new Blob([content], { type }));
+		link.download = name;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+	}
+
+	function exportSelected() {
+		const chats = load().filter((chat) => selected?.has(chat.id));
+		if (!chats.length) {
+			return show();
+		}
+		if (chats.length === 1) {
+			return download(chats[0].id);
+		}
+		// Some systems don't tell capital letters apart in file names.
+		const taken = new Set();
+		const files = chats.map((chat) => {
+			const title = fileName(chat);
+			let name = title;
+			for (let number = 2; taken.has(name.toLowerCase()); number++) {
+				name = `${title} (${number})`;
+			}
+			taken.add(name.toLowerCase());
+			return { name: name + ".md", text: markdown(chat) };
+		});
+		saveFile(`muellbot-chats_${stamp(Date.now())}.zip`, zip(files), "application/zip");
+	}
+
+	// A zip file without compression: each file after a header, and then a list of them all.
+	function zip(files) {
+		const encoder = new TextEncoder();
+		// Every number in a zip is stored with its lowest byte first, in 2 or 4 bytes.
+		const bytes = (...fields) => Uint8Array.from(fields.flatMap(([size, number]) => Array.from({ length: size }, (_, i) => number >>> (8 * i) & 255)));
+		const now = new Date();
+		const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+		const day = now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate();
+		const parts = [];
+		const list = [];
+		let position = 0;
+		for (const file of files) {
+			const name = encoder.encode(file.name);
+			const text = encoder.encode(file.text);
+			// Version 2.0, names in UTF-8, no compression, time, day, checksum, size twice, length of the name.
+			const about = [[2, 20], [2, 0x800], [2, 0], [2, time], [2, day], [4, checksum(text)], [4, text.length], [4, text.length], [2, name.length], [2, 0]];
+			parts.push(bytes([4, 0x04034b50], ...about), name, text);
+			list.push(bytes([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, position]), name);
+			position += 30 + name.length + text.length;
+		}
+		const length = list.reduce((sum, part) => sum + part.length, 0);
+		return new Blob([...parts, ...list, bytes([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, length], [4, position], [2, 0])]);
+	}
+
+	// The CRC-32 that zip files use.
+	function checksum(data) {
+		let sum = -1;
+		for (const byte of data) {
+			sum ^= byte;
+			for (let bit = 0; bit < 8; bit++) {
+				sum = sum >>> 1 ^ (sum & 1 ? 0xedb88320 : 0);
+			}
+		}
+		return ~sum >>> 0;
+	}
+
+	// A message as the model and the export see it: the quote as a Markdown block quote, then the text.
+	function withQuote({ text, quote }) {
+		return quote ? quote.split("\n").map((line) => "> " + line).join("\n") + (text ? "\n\n" + text : "") : text;
+	}
+
+	function messageElement(role, text, quote, index, lifted) {
+		let made;
+		if (quote) {
+			made = element("div", "message quoted " + role, "");
+			made.append(element("blockquote", "", quote));
+			if (text) {
+				made.append(element("p", "message", text));
+			}
+		} else {
+			made = element("p", "message " + role, text);
+		}
+		made.dataset.index = index;
+		made.classList.toggle("lifted", lifted);
+		return made;
+	}
+
+	function chatMessage() {
+		return load().find(({ id }) => id === menuFor?.chat)?.messages[menuFor.index];
+	}
+
+	// Opens the menu of a message, next to the point x, y.
+	function openMessageMenu(index, x, y, fromTouch) {
+		if (!current) {
+			return;
+		}
+		closeMessageMenu();
+		menuFor = { chat: current, index };
+		menuOpened = Date.now();
+		hideMore();
+		get("messageShade").hidden = !fromTouch;
+		const made = get("messages").querySelector(`[data-index="${index}"]`);
+		made?.classList.add("lifted");
+		const menu = get("messageMenu");
+		menu.hidden = false;
+		const width = menu.offsetWidth;
+		const height = menu.offsetHeight;
+		if (fromTouch && made) {
+			// Under the message, or above it when there's no room.
+			const box = made.getBoundingClientRect();
+			x = made.classList.contains("user") ? box.right - width : box.left;
+			y = box.bottom + 10 + height < innerHeight - 8 ? box.bottom + 10 : Math.max(8, box.top - 10 - height);
+		}
+		menu.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + "px";
+		menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + "px";
+		get("copyMessage").focus({ preventScroll: true });
+	}
+
+	function closeMessageMenu() {
+		if (!menuFor) {
+			return;
+		}
+		menuFor = null;
+		get("messageMenu").hidden = true;
+		get("picker").hidden = true;
+		get("messageShade").hidden = true;
+		get("sendMessage").setAttribute("aria-expanded", "false");
+		for (const made of document.querySelectorAll(".lifted")) {
+			made.classList.remove("lifted");
+		}
+	}
+
+	function showToast(text) {
+		get("toast").textContent = text;
+		get("toast").hidden = false;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => get("toast").hidden = true, 2000);
+	}
+
+	// The models to send a message to, cheapest first. The chat's own model can't be picked.
+	function openPicker() {
+		const message = chatMessage();
+		const chat = load().find(({ id }) => id === menuFor?.chat);
+		if (!message || !chat) {
+			return;
+		}
+		const models = [...loadModels()].sort((a, b) => (chatDollars(a.id) ?? Infinity) - (chatDollars(b.id) ?? Infinity) || a.name.localeCompare(b.name));
+		get("pickerList").replaceChildren(...models.map((model) => {
+			const own = model.id === chat.model;
+			const made = button("", "", () => sendToModel(model.id));
+			made.disabled = own;
+			made.append(element("b", "", model.name), element("small", "", own ? "This chat's model" : chatCost(model.id)[0]));
+			return made;
+		}));
+		get("pickerQuote").textContent = withQuote(message);
+		const picker = get("picker");
+		picker.hidden = false;
+		get("sendMessage").setAttribute("aria-expanded", "true");
+		if (matchMedia("(min-width: 800px)").matches) {
+			// Beside the menu, on whichever side has room.
+			const menu = get("messageMenu").getBoundingClientRect();
+			const width = picker.offsetWidth;
+			const left = menu.right + 4 + width < innerWidth - 8 ? menu.right + 4 : menu.left - 4 - width;
+			picker.style.left = Math.max(8, left) + "px";
+			picker.style.top = Math.max(8, Math.min(menu.top, innerHeight - picker.offsetHeight - 8)) + "px";
+		} else {
+			get("messageMenu").hidden = true;
+			get("messageShade").hidden = false;
+			for (const made of document.querySelectorAll(".lifted")) {
+				made.classList.remove("lifted");
+			}
+		}
+		picker.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+	}
+
+	// Opens a new chat with the picked model and the message above the box. The new chat keeps
+	// this chat's system prompt and max tokens, and starts on the model's usual effort.
+	function sendToModel(model) {
+		const message = chatMessage();
+		const source = load().find(({ id }) => id === menuFor?.chat);
+		if (!message || !source) {
+			return;
+		}
+		open(null);
+		get("model").value = model;
+		showEfforts();
+		showCostLine();
+		get("tokens").value = source.maxTokens ?? "";
+		get("prompt").value = source.prompt ?? "";
+		newPromptlets = { added: [...(source.promptlets?.added ?? [])], removed: [...(source.promptlets?.removed ?? [])] };
+		showSaved();
+		quoting = { text: withQuote(message), label: "Quoting from " + source.title, from: source.id, plain: true };
+		show();
+		get("message").focus();
+	}
+
+	function quoteMessage() {
+		const message = chatMessage();
+		if (!message) {
+			return;
+		}
+		closeMessageMenu();
+		quoting = { text: withQuote(message), label: message.role === "user" ? "Quoting your message" : "Quoting Müllbot's reply" };
+		showForm();
+		get("message").focus();
+	}
+
+	function hideMore() {
+		moreFor = null;
+		get("messageMore").hidden = true;
+	}
+
+	// On a computer, the … button sits beside the message the pointer is on.
+	function placeMore(made) {
+		const box = made.getBoundingClientRect();
+		const area = get("scroller").getBoundingClientRect();
+		const more = get("messageMore");
+		moreFor = made;
+		more.hidden = false;
+		more.style.left = Math.max(area.left + 4, box.left - 44) + "px";
+		more.style.top = Math.max(area.top + 4, Math.min(box.top + 4, area.bottom - 40)) + "px";
+	}
+
+	// The message box grows with the text.
+	function fitMessage() {
+		const box = get("message");
+		box.style.height = "";
+		box.style.height = Math.max(44, box.scrollHeight) + "px";
+		showForm();
+	}
+
+	// The bottom of the chat: the message box, the voice bar or the login.
+	function showForm() {
+		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
+		const bar = Boolean(get("voiceText").textContent);
+		const empty = !get("message").value.trim() && !quoting;
+		get("voice").hidden = !bar;
+		get("form").hidden = bar || !loggedIn;
+		get("login").hidden = bar || loggedIn;
+		get("talk").hidden = !empty;
+		get("send").hidden = empty;
+		get("quoteBox").hidden = !quoting || bar || !loggedIn;
+		get("quoteLabel").textContent = quoting?.label ?? "";
+		get("quoteText").textContent = quoting?.text ?? "";
+		get("message").placeholder = quoting ? "Add a note (optional)" : "Message Müllbot";
+	}
+
+	// Without a text, the message box comes back. "next" is what the right button does.
+	function showVoice(text, stopText, nextText, next) {
+		get("voiceText").textContent = text;
+		get("voiceTime").textContent = "";
+		get("level").style.transform = "";
+		get("voiceStop").textContent = stopText;
+		get("voiceNext").textContent = nextText;
+		get("voiceNext").hidden = !next;
+		voiceNext = next;
+		showForm();
+	}
+
+	// Runs "work" until it's done or stopVoice is called. It has to start in a click, because
+	// browsers block the sound otherwise.
+	async function startVoice(work, problem = get("problem")) {
+		stopVoice();
+		problem.hidden = true;
+		sound ??= new AudioContext();
+		sound.resume();
+		const mine = voice = new AbortController();
+		try {
+			await work(mine.signal);
+		} catch (error) {
+			if (!mine.signal.aborted) {
+				problem.textContent = error.message;
+				problem.hidden = false;
+			}
+		}
+		if (voice === mine) {
+			stopVoice();
+		}
+	}
+
+	function stopVoice() {
+		voice?.abort();
+		voice = null;
+		reading = null;
+		sampling = null;
+		showVoice("");
+		showReading();
+		showSampling();
+	}
+
+	// Turns speech into text in the message box.
+	async function dictate(signal) {
+		showVoice("Starting the microphone…", "Cancel");
+		const listen = await openMicrophone(signal);
+		const samples = await listen("Recording", "Cancel", "Done", false);
+		const recording = await wav(samples);
+		// A long recording shouldn't be lost when the request fails.
+		for (;;) {
+			showVoice("Turning it into text…", "Cancel");
+			try {
+				const text = await transcribe(recording, signal);
+				if (!text) {
+					throw new Error("No speech was heard.");
+				}
+				const box = get("message");
+				box.value = [box.value.trimEnd(), text].filter(Boolean).join(" ");
+				showVoice("");
+				fitMessage();
+				// On a phone, this would open the keyboard.
+				if (!matchMedia("(pointer: coarse)").matches) {
+					box.focus();
+				}
+				return;
+			} catch (error) {
+				signal.throwIfAborted();
+				await new Promise((resolve) => showVoice(error.message, "Cancel", "Try again", resolve));
+			}
+		}
+	}
+
+	// Listens, sends, reads the reply aloud and listens again, until it's stopped.
+	async function converse(signal) {
+		showVoice("Starting the microphone…", "End");
+		// A phone that locks itself would end the conversation.
+		navigator.wakeLock?.request("screen").then((lock) => whenStopped(signal, () => lock.release()), () => {});
+		const listen = await openMicrophone(signal);
+		for (;;) {
+			const samples = await listen("Listening…", "End", "Send", true);
+			showVoice("Turning it into text…", "End");
+			const text = await transcribe(await wav(samples), signal);
+			signal.throwIfAborted();
+			if (!text) {
+				continue;
+			}
+			if (!send(text)) {
+				return;
+			}
+			const id = current;
+			showVoice("Waiting for the reply…", "End");
+			await ask(id);
+			signal.throwIfAborted();
+			const reply = load().find((chat) => chat.id === id)?.messages.at(-1);
+			// The chat already shows why there's no reply.
+			if (reply?.role !== "assistant") {
+				return;
+			}
+			const skip = new AbortController();
+			whenStopped(signal, () => skip.abort());
+			showVoice("Speaking…", "End", "Skip", () => skip.abort());
+			try {
+				await speak(reply.text, skip.signal);
+			} catch (error) {
+				signal.throwIfAborted();
+				if (!skip.signal.aborted) {
+					throw error;
+				}
+			}
+		}
+	}
+
+	function readButton(text, time) {
+		const made = button("read", "", () => {
+			if (reading === time) {
+				stopVoice();
+				return;
+			}
+			startVoice(async (signal) => {
+				reading = time;
+				showReading();
+				if (!await speak(text, signal)) {
+					throw new Error("There's nothing to read aloud in this reply.");
+				}
+			});
+		});
+		made.dataset.time = time;
+		return made;
+	}
+
+	function showReading() {
+		for (const button of document.querySelectorAll(".read")) {
+			button.textContent = Number(button.dataset.time) === reading ? "Stop reading" : "Read aloud";
+		}
+	}
+
+	function whenStopped(signal, action) {
+		if (signal.aborted) {
+			action();
+		} else {
+			signal.addEventListener("abort", action, { once: true });
+		}
+	}
+
+	// Returns a function that records until the right button is pressed or, with "untilPause", until
+	// the speaker pauses. The microphone stays on in between, because some browsers ask each time.
+	async function openMicrophone(signal) {
+		let stream;
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+		} catch (error) {
+			throw new Error({
+				NotAllowedError: "This page isn't allowed to use the microphone. Allow it in the browser and try again.",
+				NotFoundError: "There's no microphone.",
+			}[error.name] ?? "The microphone didn't start.");
+		}
+		whenStopped(signal, () => stream.getTracks().forEach((track) => track.stop()));
+		signal.throwIfAborted();
+		// Adding it again after the first time does nothing.
+		await sound.audioWorklet.addModule(RECORDER_URL);
+		signal.throwIfAborted();
+		const source = sound.createMediaStreamSource(stream);
+		const recorder = new AudioWorkletNode(sound, "recorder");
+		// It plays nothing, but some browsers only run what leads to the speakers.
+		source.connect(recorder).connect(sound.destination);
+		whenStopped(signal, () => {
+			source.disconnect();
+			recorder.disconnect();
+		});
+
+		return (text, stopText, nextText, untilPause) => new Promise((resolve, reject) => {
+			const blocks = [];
+			let noise = 0.02;   // how loud it is when nobody speaks
+			let spoken = 0;
+			let quiet = 0;
+			const finish = () => {
+				recorder.port.onmessage = null;
+				resolve(blocks);
+			};
+			whenStopped(signal, () => reject(signal.reason));
+			stream.getTracks()[0].onended = () => reject(new Error("The microphone was turned off."));
+			showVoice(text, stopText, nextText, finish);
+			recorder.port.onmessage = ({ data }) => {
+				blocks.push(data);
+				const seconds = data.length / sound.sampleRate;
+				const level = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
+				get("level").style.transform = `scale(${1 + Math.min(1, level * 8)})`;
+				const length = blocks.length * seconds;
+				if (length >= LONGEST_RECORDING) {
+					finish();
+					return;
+				}
+				if (!untilPause) {
+					get("voiceTime").textContent = `${Math.floor(length / 60)}:${String(Math.floor(length % 60)).padStart(2, "0")}`;
+					return;
+				}
+				// It falls at once and rises slowly, so the gaps between words keep it low.
+				noise = Math.min(level, noise * 1.005);
+				if (level > Math.min(0.05, Math.max(0.01, noise * 3))) {
+					spoken += seconds;
+					quiet = 0;
+				} else {
+					quiet += seconds;
+				}
+				if (spoken < SHORTEST_SPEECH) {
+					if (quiet > BEFORE_SPEECH) {
+						spoken = 0;
+						blocks.splice(0, blocks.length - Math.ceil(BEFORE_SPEECH / seconds));
+					}
+				} else if (quiet > PAUSE) {
+					finish();
+				}
+			};
+		});
+	}
+
+	// Makes a WAV file, which every model takes. 16,000 samples a second are enough for speech.
+	async function wav(blocks) {
+		const rate = 16000;
+		const length = blocks.reduce((sum, block) => sum + block.length, 0);
+		if (!length) {
+			throw new Error("The recording is empty.");
+		}
+		const all = new AudioBuffer({ length, sampleRate: sound.sampleRate });
+		let position = 0;
+		for (const block of blocks) {
+			all.copyToChannel(block, 0, position);
+			position += block.length;
+		}
+		const converter = new OfflineAudioContext(1, Math.ceil(all.duration * rate), rate);
+		const source = converter.createBufferSource();
+		source.buffer = all;
+		source.connect(converter.destination);
+		source.start();
+		const samples = (await converter.startRendering()).getChannelData(0);
+		const file = new DataView(new ArrayBuffer(44 + 2 * samples.length));
+		// "RIFF", size, "WAVE", "fmt ", its size, plain samples in 1 channel, rate, bytes a second,
+		// 2 bytes a sample of 16 bits, "data", size. The names are in reading order.
+		file.setUint32(0, 0x52494646);
+		file.setUint32(4, 36 + 2 * samples.length, true);
+		file.setUint32(8, 0x57415645);
+		file.setUint32(12, 0x666d7420);
+		file.setUint32(16, 16, true);
+		file.setUint16(20, 1, true);
+		file.setUint16(22, 1, true);
+		file.setUint32(24, rate, true);
+		file.setUint32(28, 2 * rate, true);
+		file.setUint16(32, 2, true);
+		file.setUint16(34, 16, true);
+		file.setUint32(36, 0x64617461);
+		file.setUint32(40, 2 * samples.length, true);
+		samples.forEach((sample, i) => file.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, sample)) * 32767, true));
+		return new Blob([file], { type: "audio/wav" });
+	}
+
+	async function transcribe(recording, signal) {
+		const form = new FormData();
+		form.append("model", LISTENER);
+		form.append("file", recording, "speech.wav");
+		const reply = await askVoice("/audio/transcriptions", form, {}, signal);
+		return ((await reply.json()).text ?? "").trim();
+	}
+
+	// Reads in parts, so it starts before the whole text has been turned into speech. Returns false
+	// when there's nothing to read.
+	async function speak(text, signal, speaker = loadSpeaker()) {
+		const parts = speechParts(text);
+		const { model, voice, format } = speaker;
+		const load = async (part) => {
+			const request = { model, ...(voice ? { voice } : {}), response_format: format ?? "mp3", input: part };
+			const reply = await askVoice("/audio/speech", JSON.stringify(request), { "Content-Type": "application/json" }, signal);
+			const data = await reply.arrayBuffer();
+			try {
+				return await sound.decodeAudioData(data);
+			} catch {
+				throw new Error("This browser can't play the speech.");
+			}
+		};
+		let next = parts.length ? load(parts[0]) : null;
+		for (let i = 0; i < parts.length; i++) {
+			const buffer = await next;
+			signal.throwIfAborted();
+			// The next part loads while this one plays. If it fails, that shows when it's needed.
+			next = i + 1 < parts.length ? load(parts[i + 1]) : null;
+			next?.catch(() => {});
+			await new Promise((resolve, reject) => {
+				const player = sound.createBufferSource();
+				player.buffer = buffer;
+				player.connect(sound.destination);
+				player.onended = resolve;
+				player.start();
+				whenStopped(signal, () => {
+					player.stop();
+					reject(signal.reason);
+				});
+			});
+		}
+		return parts.length > 0;
+	}
+
+	// Leaves out what makes no sense aloud, such as code and Markdown's signs, and splits the rest
+	// between sentences. The first part is short, so the reading starts soon.
+	function speechParts(text) {
+		const plain = text
+			.replace(/^ *(```|~~~)[\s\S]*?(^ *\1.*$|$(?![\s\S]))/gm, "")
+			.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/https?:\/\/(?:www\.)?([^\s/]+)\S*/g, "$1")
+			.replace(/^[ \t]*(?:#{1,6}|>|[-*+])[ \t]+/gm, "")
+			.replace(/^[ \t|:*_-]+$/gm, "")
+			.replace(/\*\*|__|[*`]/g, "")
+			.replace(/[ \t]*\|[ \t]*/g, ", ");
+		const parts = [];
+		for (const sentence of plain.match(/[\s\S]+?(?:[.!?…]["')\]]*(?=\s)|[。！？]|\n|$)\s*/g) ?? []) {
+			if (!parts.length || parts.at(-1).length > (parts.length === 1 ? 60 : 300)) {
+				parts.push("");
+			}
+			parts[parts.length - 1] += sentence;
+		}
+		return parts.map((part) => part.trim()).filter((part) => /[\p{L}\p{N}]/u.test(part));
+	}
+
+	// Returns the Worker's answer when it's a good one.
+	async function askVoice(path, body, headers, signal) {
+		let reply;
+		try {
+			reply = await fetch(WORKER + path, {
+				method: "POST",
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), ...headers },
+				body,
+				signal,
+			});
+		} catch {
+			signal.throwIfAborted();
+			throw new Error("The Worker didn't answer.");
+		}
+		if (reply.ok) {
+			return reply;
+		}
+		const answer = await reply.json().catch(() => null);
+		if (reply.status === 401) {
+			localStorage.removeItem(SAVED_PASSWORD);
+		}
+		throw new Error(reply.status === 404 && answer?.worker ? "The Worker can't do speech yet. It needs the new worker.js."
+			: answer?.worker || answer?.error?.message || `The speech request failed (status ${reply.status}).`);
+	}
+
+	// Settings, the voice models and what things cost.
+	const CHEVRON = '<svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg>';
+	const CHECK = '<svg class="check" aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M4 11.5l4.5 4.5L18 6.5"/></svg>';
+	const PLAY = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 22 22"><path d="M7 4.5v13l11-6.5z"/></svg>';
+	const STOP = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 22 22"><path d="M6 6h10v10H6z"/></svg>';
+
+	// "4.8¢", "0.35¢" or "$1.20".
+	function cents(dollars) {
+		const amount = dollars * 100;
+		if (amount >= 100) {
+			return "$" + dollars.toFixed(2);
+		}
+		if (amount >= 10) {
+			return Math.round(amount) + "¢";
+		}
+		return amount >= 0.001 ? Number(amount.toPrecision(2)) + "¢" : "under 0.001¢";
+	}
+
+	function perReply(dollars) {
+		return dollars === 0 ? "Free" : `About ${cents(dollars)} a reply`;
+	}
+
+	// OpenRouter gives prices per token or character, which read better per million.
+	function perMillion(price) {
+		const amount = Math.round(price * 1e12) / 1e6;
+		return "$" + (amount >= 1 ? (Number.isInteger(amount) ? String(amount) : amount.toFixed(2)) : amount.toPrecision(2));
+	}
+
+	// The average length of the replies in the chats, counting only what's read aloud, or null before there are any.
+	function averageReply() {
+		const lengths = load().flatMap(({ messages }) => messages)
+			.filter(({ role, text }) => role === "assistant" && text)
+			.map(({ text }) => speechParts(text).join(" ").length);
+		return lengths.length ? Math.round(lengths.reduce((sum, length) => sum + length, 0) / lengths.length) || null : null;
+	}
+
+	// What replies with this model really cost, from OpenRouter's answers: the average of the last ones.
+	function paidReplies(id) {
+		const costs = load().filter((chat) => chat.model === id)
+			.flatMap(({ messages }) => messages.filter(({ role, cost }) => role === "assistant" && Number.isFinite(cost)))
+			.sort((a, b) => b.time - a.time).slice(0, PAID_REPLIES).map(({ cost }) => cost);
+		return costs.length ? { average: costs.reduce((sum, cost) => sum + cost, 0) / costs.length, count: costs.length } : null;
+	}
+
+	// How many tokens a reply and its chat usually take. Replies with counts from OpenRouter come first. Older
+	// replies are counted from their text, at about 4 characters a token, which leaves out thinking.
+	function usualTokens() {
+		const counted = [];
+		const guessed = [];
+		for (const { prompt, messages } of load()) {
+			let before = (prompt ?? "").length;
+			for (const { role, text, tokens } of messages) {
+				if (role === "assistant") {
+					(tokens ? counted : guessed).push(tokens ?? [before / 4, (text ?? "").length / 4]);
+				}
+				before += (text ?? "").length;
+			}
+		}
+		const use = (counted.length ? counted : guessed).slice(-PAID_REPLIES);
+		if (!use.length) {
+			return { input: CHAT_TOKENS, output: REPLY_TOKENS, from: "sample" };
+		}
+		const average = (i) => Math.round(use.reduce((sum, pair) => sum + pair[i], 0) / use.length);
+		return { input: average(0), output: average(1), from: counted.length ? "counted" : "text" };
+	}
+
+	// What a reply with this model costs in dollars, or null without a price.
+	function chatDollars(id) {
+		const paid = paidReplies(id);
+		if (paid) {
+			return paid.average;
+		}
+		const pricing = allModels?.find((model) => model.id === id)?.pricing;
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!pricing || !(input >= 0 && output >= 0)) {
+			return null;
+		}
+		const usual = usualTokens();
+		return usual.input * input + usual.output * output;
+	}
+
+	// The model's maker: from OpenRouter's name, like "Anthropic: Claude Sonnet 5.6", or else from the id.
+	function companyOf(id) {
+		const full = allModels?.find((model) => model.id === id)?.fullName ?? "";
+		if (full.includes(": ")) {
+			return full.split(": ")[0].trim();
+		}
+		const start = id.split("/")[0];
+		return COMPANIES[start] ?? (start ? start[0].toUpperCase() + start.slice(1) : "Other");
+	}
+
+	// What a chat model costs: a line with the cost of a reply and one with OpenRouter's prices.
+	function chatCost(id) {
+		if (!allModels) {
+			return [get("modelsFailed").hidden ? "Loading the price…" : "The price didn't load.", ""];
+		}
+		const pricing = allModels.find((model) => model.id === id)?.pricing;
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!pricing || Number.isNaN(input) || Number.isNaN(output)) {
+			return ["OpenRouter gives no price for this model.", ""];
+		}
+		if (input < 0 || output < 0) {
+			return ["The price changes with each request.", ""];
+		}
+		return [perReply(chatDollars(id)), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
+	}
+
+	// The line under the model on the new chat screen.
+	function showCostLine() {
+		const [cost, rate] = chatCost(get("model").value);
+		get("costLine").firstChild.textContent = rate ? `${cost} · ${rate.replace(" · ", ", ")} ·` : cost;
+	}
+
+	function showModelPage() {
+		const model = loadModels().find(({ id }) => id === detailsOf);
+		if (screen !== "modelPage" || !model) {
+			return;
+		}
+		const found = allModels?.find(({ id }) => id === model.id);
+		get("modelId").textContent = model.id;
+		get("modelCost").textContent = chatCost(model.id)[0];
+		const paid = paidReplies(model.id);
+		const usual = usualTokens();
+		const size = `a reply of ${usual.output.toLocaleString("en-US")} tokens in a chat of ${usual.input.toLocaleString("en-US")} tokens`;
+		get("modelBasis").textContent = (paid ? `What OpenRouter charged for your last ${paid.count === 1 ? "reply" : paid.count + " replies"} with this model.`
+			: usual.from === "sample" ? `An estimate for ${size}, until you have replies.`
+			: usual.from === "counted" ? `An estimate for ${size}, the average of your replies, until you have replies with this model.`
+			: `An estimate for ${size}, worked out from the text of your chats without thinking, until new replies show what OpenRouter charges.`)
+			+ " Longer chats cost more, because the whole chat is sent with each message.";
+		const facts = [];
+		const pricing = found?.pricing;
+		if (pricing && Number(pricing.prompt) >= 0 && Number(pricing.completion) >= 0) {
+			facts.push(["Reading the chat", perMillion(Number(pricing.prompt)) + " per million tokens"]);
+			facts.push(["Writing the reply", perMillion(Number(pricing.completion)) + " per million tokens"]);
+			if (model.efforts) {
+				const thinking = Number(pricing.internal_reasoning);
+				facts.push(["Thinking", thinking > 0 ? perMillion(thinking) + " per million tokens" : "Paid like the reply"]);
+			}
+		}
+		if (found?.context) {
+			facts.push(["Longest chat", found.context.toLocaleString("en-US") + " tokens"]);
+		}
+		get("modelFacts").replaceChildren(...facts.map(([name, value]) => {
+			const row = element("div", "", "");
+			row.append(element("dt", "", name), element("dd", "", value));
+			return row;
+		}));
+		get("modelDefault").hidden = loadDefault().id === model.id;
+		get("modelRemove").disabled = loadModels().length === 1;
+	}
+
+	function loadSpeaker() {
+		const saved = JSON.parse(localStorage.getItem(SAVED_SPEAKER) ?? "null");
+		return saved?.model ? saved : FIRST_SPEAKER;
+	}
+
+	function saveSpeaker(speaker) {
+		try {
+			localStorage.setItem(SAVED_SPEAKER, JSON.stringify(speaker));
+		} catch {
+			get("speechProblem").textContent = "This browser has no room left to save the voice. Delete a chat and try again.";
+			get("speechProblem").hidden = false;
+		}
+	}
+
+	// A voice model costs by the character, by the token of text and sound, or some other way. order sorts them.
+	function priceOf(pricing) {
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!(input >= 0 && output >= 0)) {
+			return { order: Infinity };
+		}
+		if (output === 0) {
+			return { perCharacter: input, order: input };
+		}
+		return output < 0.001 ? { input, output, order: 1e6 } : { order: 2e6 };
+	}
+
+	// What the voice list says a model takes. It comes as a list of kinds or as an object.
+	function speechOptions(model) {
+		const kinds = model?.output_modalities;
+		return (Array.isArray(kinds) ? kinds.find((kind) => kind?.type === "speech") : kinds?.speech)?.supported_parameters;
+	}
+
+	async function loadSpeakers() {
+		if (Array.isArray(speakers)) {
+			fillVoices(speakers.find(({ id }) => id === loadSpeaker().model));
+			return;
+		}
+		speakers = null;
+		showSettings();
+		try {
+			const [priced, voiced, listening] = await Promise.all([SPEECH_MODELS, SPEECH_VOICES, LISTENING_MODELS]
+				.map(async (url) => (await (await fetch(url)).json()).data ?? []));
+			listenerPrice = Number(listening.find(({ id }) => id === LISTENER)?.pricing?.prompt) || null;
+			const voicesOf = new Map(voiced.map((model) => [model.id, model]));
+			speakers = priced.map(({ id, name, pricing }) => {
+				const options = speechOptions(voicesOf.get(id) ?? voicesOf.get(id.replace(/:free$/, "")));
+				const formats = options?.response_format?.values;
+				return {
+					id,
+					// Without the company, as on the Models screen.
+					name: String(name ?? id).replace(/^[^:]+: /, "").trim(),
+					price: priceOf(pricing),
+					voices: options?.voice?.values ?? [],
+					format: formats ? PLAYABLE.find((format) => formats.includes(format)) : "mp3",
+				};
+			}).filter(({ format }) => format).sort((a, b) => a.price.order - b.price.order || a.name.localeCompare(b.name));
+		} catch {
+			speakers = { error: true };
+		}
+		showSettings();
+		if (Array.isArray(speakers)) {
+			fillVoices(speakers.find(({ id }) => id === loadSpeaker().model));
+		}
+	}
+
+	// Asks OpenRouter for one model's voices when the list didn't have them.
+	async function fillVoices(speaker) {
+		if (!speaker || speaker.voices.length || speaker.asked) {
+			return;
+		}
+		speaker.asked = true;
+		try {
+			const answer = await (await fetch(SPEECH_VOICES + "/" + speaker.id.replace(/:free$/, ""))).json();
+			const voices = speechOptions(Array.isArray(answer.data) ? answer.data[0] : answer.data ?? answer)?.voice?.values ?? [];
+			if (voices.length) {
+				speaker.voices = voices;
+				const picked = loadSpeaker();
+				if (picked.model === speaker.id && !voices.includes(picked.voice)) {
+					saveSpeaker({ ...picked, voice: voices.includes(FIRST_SPEAKER.voice) ? FIRST_SPEAKER.voice : voices[0] });
+				}
+			}
+		} catch {
+			// The model then reads with its own voice.
+		}
+		showSettings();
+	}
+
+	function speakerCost(speaker, length) {
+		if (!speaker?.price) {
+			return "";
+		}
+		return speaker.price.perCharacter === undefined ? "No estimate per reply" : perReply(speaker.price.perCharacter * length);
+	}
+
+	function speakerRate(speaker) {
+		const price = speaker?.price;
+		if (!price) {
+			return "";
+		}
+		if (price.perCharacter === 0) {
+			return "No charge";
+		}
+		if (price.perCharacter !== undefined) {
+			return perMillion(price.perCharacter) + " per million characters";
+		}
+		return price.input !== undefined ? `${perMillion(price.input)} in, ${perMillion(price.output)} out per million tokens` : "Priced another way on OpenRouter";
+	}
+
+	function voiceCount(speaker) {
+		const count = speaker.voices.length;
+		return count ? `${count} voice${count === 1 ? "" : "s"}` : "";
+	}
+
+	// Voice ids like "sarah" get a capital. Others, like "en_paul_neutral", stay as they are.
+	function voiceLabel(voice) {
+		return /^[a-z]+$/.test(voice) ? voice[0].toUpperCase() + voice.slice(1) : voice;
+	}
+
+	function pickSpeaker(speaker) {
+		const old = loadSpeaker();
+		const voice = speaker.voices.includes(old.voice) ? old.voice
+			: speaker.voices.includes(FIRST_SPEAKER.voice) ? FIRST_SPEAKER.voice : speaker.voices[0] ?? null;
+		saveSpeaker({ model: speaker.id, name: speaker.name, voice, format: speaker.format });
+		if (screen === "speakers") {
+			goTo("settings");
+		} else {
+			show();
+		}
+		fillVoices(speaker);
+	}
+
+	function speakerItem(speaker, picked, length) {
+		const item = element("li", "", "");
+		const choice = button("choice", "", () => pickSpeaker(speaker));
+		const mine = speaker.id === picked.model;
+		choice.setAttribute("aria-pressed", String(mine));
+		const words = element("span", "", "");
+		words.append(element("span", "name", speaker.name), element("span", "cost", speakerCost(speaker, length)),
+			element("small", "", [speakerRate(speaker), voiceCount(speaker)].filter(Boolean).join(" · ")));
+		choice.append(words);
+		choice.insertAdjacentHTML("beforeend", mine ? CHECK : '<span class="check"></span>');
+		item.append(choice);
+		return item;
+	}
+
+	function voiceItem(voice, picked) {
+		const item = element("li", "voiceRow", "");
+		const choice = button("choice", "", () => {
+			saveSpeaker({ ...loadSpeaker(), voice });
+			show();
+		});
+		const mine = voice === picked.voice;
+		choice.setAttribute("aria-pressed", String(mine));
+		choice.append(element("span", "", voiceLabel(voice)));
+		choice.insertAdjacentHTML("beforeend", mine ? CHECK : '<span class="check"></span>');
+		const hear = button("hear", "", () => playSample({ ...loadSpeaker(), voice }, voice));
+		hear.dataset.voice = voice;
+		item.append(choice, hear);
+		return item;
+	}
+
+	function showSettings() {
+		if (!["settings", "speakers", "voices"].includes(screen)) {
+			return;
+		}
+		const picked = loadSpeaker();
+		const list = Array.isArray(speakers) ? speakers : [];
+		const mine = list.find(({ id }) => id === picked.model);
+		const name = mine?.name ?? picked.name ?? picked.model;
+		const average = averageReply();
+		const length = average ?? USUAL_REPLY;
+		for (const id of ["speechProblem", "speakersProblem", "voicesProblem"]) {
+			if (speakers?.error) {
+				get(id).textContent = "OpenRouter's voice models didn't load. Open Settings again to try again.";
+			}
+			get(id).hidden = !speakers?.error;
+		}
+		get("speakerName").textContent = name;
+		get("speakerCost").textContent = mine ? speakerCost(mine, length) : speakers ? "" : "Loading the price…";
+		get("speakerRate").textContent = speakerRate(mine);
+		const voices = mine?.voices.length ? mine.voices : picked.voice ? [picked.voice] : [];
+		get("voiceName").textContent = picked.voice ? voiceLabel(picked.voice) : "The model's own voice";
+		get("voiceCount").textContent = voices.length > 1 ? `One of ${voices.length} voices for ${name}` : `${name} has no other voices`;
+		get("openVoices").disabled = voices.length < 2;
+
+		const shown = allSpeakers ? list : list.filter((speaker, i) => i < FIRST_SPEAKERS || speaker.id === picked.model);
+		for (const [listId, moreId] of [["speakersWide", "allWide"], ["speakerList", "allPhone"]]) {
+			get(listId).replaceChildren(...(speakers ? shown.map((speaker) => speakerItem(speaker, picked, length))
+				: [element("li", "note", "Loading OpenRouter's voice models…")]));
+			get(moreId).hidden = allSpeakers || list.length <= shown.length;
+			get(moreId).textContent = `Show all ${list.length} voice models`;
+		}
+
+		get("voicePick").replaceChildren(...(voices.length ? voices.map((voice) => new Option(voiceLabel(voice), voice)) : [new Option("The model's own voice", "")]));
+		get("voicePick").value = picked.voice ?? "";
+		get("voicePick").disabled = voices.length < 2;
+		const sample = mine?.price?.perCharacter ? cents(mine.price.perCharacter * SAMPLE.length) : "";
+		get("voicesWideNote").textContent = voices.length > 1 ? `${voices.length} voices for ${name}, all at the same price.` : "";
+		get("voicesNote").textContent = `Voices for ${name}.` + (sample ? ` Each sample costs about ${sample}.` : "");
+		get("voiceList").replaceChildren(...voices.map((voice) => voiceItem(voice, picked)));
+		get("sampleCost").textContent = sample ? `About ${sample} each time` : "";
+		showSampling();
+
+		get("listenerCost").textContent = listenerPrice ? `About ${cents(listenerPrice * 60)} a minute of speech` : speakers ? "" : "Loading the price…";
+		get("listenerRate").textContent = listenerPrice ? `$${Number(listenerPrice.toPrecision(2))} a second` : "";
+		get("basis").textContent = average ? `Estimates use your average reply of ${length.toLocaleString("en-US")} characters, from your chats.`
+			: `Estimates use a reply of ${USUAL_REPLY.toLocaleString("en-US")} characters until your chats have replies.`;
+	}
+
+	// The play buttons show a stop sign while their sample plays.
+	function showSampling() {
+		get("sample").innerHTML = sampling === "" ? STOP + "Stop" : PLAY + "Play a sample";
+		for (const hear of document.querySelectorAll(".hear")) {
+			const playing = hear.dataset.voice === sampling;
+			hear.innerHTML = playing ? STOP : PLAY;
+			hear.setAttribute("aria-label", (playing ? "Stop " : "Hear ") + voiceLabel(hear.dataset.voice));
+		}
+	}
+
+	function playSample(speaker, key) {
+		if (sampling === key) {
+			stopVoice();
+			return;
+		}
+		startVoice(async (signal) => {
+			sampling = key;
+			showSampling();
+			await speak(SAMPLE, signal, speaker);
+		}, get(screen === "voices" ? "voicesProblem" : "speechProblem"));
+	}
+
+	// The chat's settings under the header, once the box at the top of the chat is scrolled past.
+	function showPinned() {
+		const chat = screen === "chat" && current ? load().find(({ id }) => id === current) : null;
+		get("pinned").hidden = !chat || !aboutGone;
+		if (!chat) {
+			return;
+		}
+		const folded = localStorage.getItem(SAVED_FOLDED) === "1";
+		get("pinOpen").hidden = folded;
+		get("pinFolded").hidden = !folded;
+		get("pinModel").textContent = modelName(chat) + effortText(chat.effort);
+		get("pinPrompt").textContent = chat.prompt || "No system prompt";
+		showTags(get("pinTags"), chat.promptlets);
+		if (document.activeElement !== get("pinTokens") && document.activeElement !== get("chatTokens")) {
+			get("pinTokens").value = chat.maxTokens ?? "";
+		}
+		showPinLine();
+	}
+
+	function showPinLine() {
+		const chat = load().find(({ id }) => id === current);
+		if (!chat) {
+			return;
+		}
+		const tokens = get("pinTokens").valueAsNumber;
+		get("pinLine").replaceChildren(element("b", "", modelName(chat)),
+			effortText(chat.effort).replace(/^, /, " · ") + " · " + (tokens ? `Max ${tokens.toLocaleString("en-US")} tokens` : "No max tokens")
+			+ promptletsText(activePromptlets(chat.promptlets).length, " · "));
+	}
+
+	function fold(folded) {
+		localStorage.setItem(SAVED_FOLDED, folded ? "1" : "0");
+		showPinned();
+		get(folded ? "unfold" : "fold").focus();
+	}
+
+	new IntersectionObserver(([entry]) => {
+		aboutGone = !entry.isIntersecting && entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0);
+		showPinned();
+	}, { root: get("scroller") }).observe(get("about"));
+
+	get("fold").addEventListener("click", () => fold(true));
+	get("unfold").addEventListener("click", () => fold(false));
+	get("openSettings").addEventListener("click", () => {
+		allSpeakers = false;
+		goTo("settings");
+		loadSpeakers();
+	});
+	get("openSpeakers").addEventListener("click", () => goTo("speakers"));
+	get("openVoices").addEventListener("click", () => goTo("voices"));
+	get("allWide").addEventListener("click", () => {
+		allSpeakers = true;
+		showSettings();
+	});
+	get("allPhone").addEventListener("click", () => {
+		allSpeakers = true;
+		showSettings();
+	});
+	get("voicePick").addEventListener("change", () => {
+		saveSpeaker({ ...loadSpeaker(), voice: get("voicePick").value || null });
+		show();
+	});
+	get("sample").addEventListener("click", () => playSample(loadSpeaker(), ""));
+	get("back2").addEventListener("click", () => goTo(get("back2").dataset.to));
+	get("openDetails").addEventListener("click", () => {
+		detailsOf = get("model").value;
+		goTo("modelPage");
+		loadAllModels();
+	});
+	get("modelDefault").addEventListener("click", () => {
+		const model = loadModels().find(({ id }) => id === detailsOf);
+		if (!model) {
+			return;
+		}
+		try {
+			localStorage.setItem(SAVED_DEFAULT, JSON.stringify({ id: model.id, effort: model.efforts?.start ?? "" }));
+		} catch {
+			return;
+		}
+		show();
+	});
+	get("modelRemove").addEventListener("click", () => {
+		const id = detailsOf;
+		goTo("models");
+		saveModels(loadModels().filter((model) => model.id !== id));
+	});
+	get("model").addEventListener("change", showCostLine);
+	for (const choice of document.querySelectorAll("#sorter button")) {
+		choice.addEventListener("click", () => {
+			localStorage.setItem(SAVED_SORT, choice.dataset.sort);
+			showModels();
+		});
+	}
+	get("model").addEventListener("change", showEfforts);
+	get("effort").addEventListener("change", showMakeDefault);
+	get("makeDefault").addEventListener("click", () => {
+		get("problem").hidden = true;
+		try {
+			localStorage.setItem(SAVED_DEFAULT, JSON.stringify({ id: get("model").value, effort: get("effort").value }));
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the default. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return;
+		}
+		showModels();
+	});
+	get("login").firstChild.href = WORKER;
+	get("openModels").addEventListener("click", () => {
+		get("search").value = "";
+		goTo("models");
+		loadAllModels();
+	});
+	get("search").addEventListener("input", showFound);
+	get("modelsFailed").lastChild.addEventListener("click", loadAllModels);
+	get("openPrompts").addEventListener("click", () => goTo("prompts"));
+	get("promptsToggle").addEventListener("click", () => {
+		promptsOpen = !promptsOpen;
+		show();
+	});
+	get("openPromptlets").addEventListener("click", () => goTo("promptlets"));
+	get("addPromptlet").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const title = get("newPromptlet").value.trim();
+		get("promptletsProblem").hidden = true;
+		if (!title) {
+			get("promptletsProblem").textContent = "Type a title for the promptlet first.";
+			get("promptletsProblem").hidden = false;
+			return;
+		}
+		const promptlets = loadPromptlets();
+		// New ones start on, unless a chat couldn't take another.
+		const promptlet = { id: crypto.randomUUID(), title, text: "", on: promptlets.filter(({ on }) => on).length < MOST_PROMPTLETS };
+		if (storePromptlets([...promptlets, promptlet], get("promptletsProblem"))) {
+			get("newPromptlet").value = "";
+			openPromptlet(promptlet.id);
+			get("promptletText").focus();
+		}
+	});
+	get("promptletTitle").addEventListener("input", savePromptletPage);
+	get("promptletText").addEventListener("input", savePromptletPage);
+	get("promptletOn").addEventListener("click", () => turnOn(promptletOf, get("promptletOn").getAttribute("aria-checked") !== "true"));
+	get("promptletDelete").addEventListener("click", () => deletePromptlet(promptletOf));
+	get("chooserSearch").addEventListener("input", showChooser);
+	get("chooserShade").addEventListener("click", closeChooser);
+	get("chooserAll").addEventListener("click", () => goTo("promptlets"));
+	// A click outside the list, or Escape, closes it.
+	document.addEventListener("click", (event) => {
+		if (chooserOpen && !get("chooser").contains(event.target) && !event.target.closest?.(".tags") && event.target.isConnected) {
+			closeChooser();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && chooserOpen) {
+			closeChooser();
+		}
+	});
+	get("openUsage").addEventListener("click", () => {
+		goTo("usage");
+		loadUsage();
+	});
+	get("usageButton").addEventListener("click", () => {
+		const opening = get("usagePanel").hidden;
+		get("usagePanel").hidden = !opening;
+		get("usageButton").setAttribute("aria-expanded", String(opening));
+	});
+	get("panelUsage").addEventListener("click", () => {
+		goTo("usage");
+		loadUsage();
+	});
+	get("showBar").addEventListener("change", () => {
+		localStorage.setItem(SAVED_SHOW_USAGE, get("showBar").checked ? "1" : "0");
+		showUsage();
+	});
+	get("scaleBar").addEventListener("change", () => {
+		localStorage.setItem(SAVED_SCALE_USAGE, get("scaleBar").checked ? "1" : "0");
+		showUsage();
+	});
+	// A click anywhere else, or Escape, closes the usage panel.
+	document.addEventListener("click", (event) => {
+		if (!get("usageSpot").contains(event.target)) {
+			closePanel();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !get("usagePanel").hidden) {
+			closePanel();
+			get("usageButton").focus();
+		}
+	});
+	get("saved").addEventListener("change", () => {
+		get("prompt").value = loadPrompts().find((prompt) => prompt.id === get("saved").value)?.text ?? "";
+		showSaved();
+	});
+	get("prompt").addEventListener("input", showSaved);
+	get("keep").addEventListener("click", () => edit(null, get("prompt").value.trim(), "chat"));
+	get("back").addEventListener("click", () => goTo(cameFrom));
+	get("edit").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const name = get("name").value.trim();
+		const text = get("text").value.trim();
+		get("editProblem").hidden = true;
+		try {
+			if (!name || !text) {
+				throw new Error("Fill in the name and the system prompt.");
+			}
+			const prompts = loadPrompts();
+			const old = prompts.find((prompt) => prompt.id === editing);
+			if (old) {
+				Object.assign(old, { name, text });
+			} else {
+				prompts.push({ id: crypto.randomUUID(), name, text });
+			}
+			localStorage.setItem(SAVED_PROMPTS, JSON.stringify(prompts));
+		} catch (error) {
+			get("editProblem").textContent = error instanceof DOMException ? "This browser has no room left to save the prompt." : error.message;
+			get("editProblem").hidden = false;
+			return;
+		}
+		if (cameFrom === "chat") {
+			get("prompt").value = text;
+		}
+		goTo(cameFrom);
+	});
+	get("menu").addEventListener("click", () => document.body.classList.add("open"));
+	get("shade").addEventListener("click", () => {
+		closeSidebar();
+		showList(load());
+	});
+	get("new").addEventListener("click", () => open(null));
+	get("failed").lastChild.addEventListener("click", () => {
+		if (checkTokens()) {
+			ask(current);
+		}
+	});
+	get("chatTokens").addEventListener("input", () => {
+		get("pinTokens").value = get("chatTokens").value;
+		saveChatTokens();
+	});
+	get("pinTokens").addEventListener("input", () => {
+		get("chatTokens").value = get("pinTokens").value;
+		saveChatTokens();
+	});
+	function saveChatTokens() {
+		showPinLine();
+		if (!checkTokens()) {
+			return;
+		}
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === current);
+		if (chat) {
+			chat.maxTokens = get("chatTokens").valueAsNumber || null;
+			save(chats);
+		}
+	}
+	get("message").addEventListener("input", fitMessage);
+	get("message").addEventListener("keydown", (event) => {
+		// On a phone, Enter starts a new line and the button sends.
+		if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
+			event.preventDefault();
+			get("form").requestSubmit();
+		}
+	});
+	get("dictate").addEventListener("click", () => startVoice(dictate));
+	get("talk").addEventListener("click", () => startVoice(converse));
+	get("voiceStop").addEventListener("click", stopVoice);
+	get("voiceNext").addEventListener("click", () => voiceNext());
+	get("form").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const text = get("message").value.trim();
+		if (!text && !quoting) {
+			return;
+		}
+		// After Send to a new model, a message with no note goes as if it had been typed.
+		const sent = quoting?.plain && !text ? send(quoting.text) : send(text, quoting?.text);
+		if (sent) {
+			quoting = null;
+			get("message").value = "";
+			fitMessage();
+			ask(current);
+		}
+	});
+	get("unquote").addEventListener("click", () => {
+		quoting = null;
+		showForm();
+		get("message").focus();
+	});
+	get("messages").addEventListener("contextmenu", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (!made) {
+			return;
+		}
+		event.preventDefault();
+		const touch = matchMedia("(hover: none)").matches;
+		if (!menuFor) {
+			openMessageMenu(Number(made.dataset.index), event.clientX, event.clientY, touch);
+		}
+	});
+	// Safari on an iPhone has no contextmenu event for a long-press, so the press is timed.
+	get("messages").addEventListener("pointerdown", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (!made || event.pointerType === "mouse") {
+			return;
+		}
+		clearTimeout(pressing?.timer);
+		pressing = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+			pressing = null;
+			if (!menuFor) {
+				navigator.vibrate?.(10);
+				openMessageMenu(Number(made.dataset.index), 0, 0, true);
+			}
+		}, 500) };
+	});
+	get("messages").addEventListener("pointermove", (event) => {
+		if (pressing && Math.hypot(event.clientX - pressing.x, event.clientY - pressing.y) > 10) {
+			clearTimeout(pressing.timer);
+			pressing = null;
+		}
+	});
+	for (const name of ["pointerup", "pointercancel"]) {
+		document.addEventListener(name, () => {
+			clearTimeout(pressing?.timer);
+			pressing = null;
+			// The click that comes when the finger lifts doesn't close the menu the press opened.
+			if (menuFor) {
+				menuOpened = Date.now();
+			}
+		});
+	}
+	get("messages").addEventListener("mouseover", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (made && !menuFor && matchMedia("(hover: hover)").matches) {
+			placeMore(made);
+		}
+	});
+	get("scroller").addEventListener("mouseleave", (event) => {
+		if (event.relatedTarget !== get("messageMore") && !get("messageMore").contains(event.relatedTarget)) {
+			hideMore();
+		}
+	});
+	get("scroller").addEventListener("scroll", () => {
+		hideMore();
+		if (menuFor && get("messageShade").hidden) {
+			closeMessageMenu();
+		}
+	});
+	get("messageMore").addEventListener("click", () => {
+		if (!moreFor) {
+			return;
+		}
+		const box = get("messageMore").getBoundingClientRect();
+		const index = Number(moreFor.dataset.index);
+		const width = 250;
+		openMessageMenu(index, box.right - width, box.bottom + 8, false);
+	});
+	get("messageShade").addEventListener("click", () => {
+		if (Date.now() - menuOpened > 500) {
+			closeMessageMenu();
+		}
+	});
+	get("copyMessage").addEventListener("click", async () => {
+		const message = chatMessage();
+		closeMessageMenu();
+		try {
+			await navigator.clipboard.writeText(withQuote(message));
+			showToast("Copied");
+		} catch {
+			showToast("This browser didn't let the page copy.");
+		}
+	});
+	get("quoteMessage").addEventListener("click", quoteMessage);
+	get("sendMessage").addEventListener("click", () => {
+		if (get("picker").hidden) {
+			openPicker();
+		} else {
+			get("picker").hidden = true;
+			get("sendMessage").setAttribute("aria-expanded", "false");
+		}
+	});
+	// A click outside the menu, or Escape, closes it.
+	document.addEventListener("click", (event) => {
+		if (menuFor && Date.now() - menuOpened > 500 && !get("messageMenu").contains(event.target) && !get("picker").contains(event.target)
+			&& !get("messageMore").contains(event.target)) {
+			closeMessageMenu();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && menuFor) {
+			closeMessageMenu();
+		}
+	});
+	get("cancel").addEventListener("click", () => get("confirm").close());
+	get("sure").addEventListener("click", () => {
+		get("confirm").close();
+		whenSure();
+	});
+	get("select").addEventListener("click", () => {
+		selected = new Set();
+		menu = null;
+		showList(load());
+	});
+	get("stopSelecting").addEventListener("click", () => {
+		selected = null;
+		showList(load());
+	});
+	get("selectAll").addEventListener("click", () => {
+		const chats = load();
+		selected = new Set(selected.size < chats.length ? chats.map(({ id }) => id) : []);
+		showList(chats);
+	});
+	get("deleteSelected").addEventListener("click", () => {
+		const ids = [...selected];
+		confirm(`Are you sure you want to delete ${count(ids.length)}?`, "Delete", () => remove(ids));
+	});
+	get("exportSelected").addEventListener("click", () => confirm(`Export ${count(selected.size)}?`, "Export", exportSelected));
+	// Another tab changed the chats or the login.
+	addEventListener("storage", show);
+
+	open(null);
+	loadUsage();
+	loadAllModels();
+</script>
+</html>
