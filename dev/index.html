@@ -54,6 +54,8 @@
 	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; font-weight: 700; }
+	/* On a phone, the name heads the sidebar instead of the header. */
+	#sideBrand { flex: none; padding: 4px 16px 0; font-family: Arvo, serif; font-weight: 700; font-size: 22px; line-height: 1.3; }
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
@@ -245,10 +247,15 @@
 	}
 	@media (max-width: 799px) {
 		#under { font-size: 12px; }
+		#brand { display: none; }
+	}
+	@media (min-width: 800px) {
+		#sideBrand { display: none; }
 	}
 </style>
 
 <nav id="sidebar" aria-label="Sidebar">
+	<span id="sideBrand">Müllbot</span>
 	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
 	<ul id="chats"></ul>
 	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
