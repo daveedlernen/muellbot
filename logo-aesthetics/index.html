@@ -3297,7 +3297,7 @@
 			get("clock").textContent = text;
 		}
 	}
-	// The time is hidden until its font is ready (but 200 ms at least), or for half a second at most, so it doesn't show in
+	// On the first start page, the time is hidden until its font is ready (but 200 ms at least), or for half a second at most, so it doesn't show in
 	// another font first and then jump. The next font is picked and loaded ahead, so it's usually ready.
 	let clockPick = 0;
 	let nextClockFont = null;
@@ -3328,10 +3328,15 @@
 		const clock = get("clock");
 		const font = nextClockFont && nextClockFont !== clock.dataset.font ? nextClockFont : otherFont(clock.dataset.font);
 		const pick = ++clockPick;
-		clock.classList.add("loading");
+		// Only the first start page of a visit fades in. After that the time shows at once, in the font loaded ahead.
+		const fade = pick === 1;
+		clock.classList.toggle("loading", fade);
 		clock.dataset.font = font;
 		clock.style.fontFamily = `"${font}", system-ui, sans-serif`;
 		const ready = loadFont(font);
+		if (!fade) {
+			fitClock();
+		}
 		const show = () => {
 			if (pick === clockPick) {
 				fitClock();
@@ -3340,7 +3345,7 @@
 		};
 		// The fade starts 200 ms after the page opens at the soonest.
 		const wait = (time) => new Promise((done) => setTimeout(done, time));
-		const shown = Promise.all([wait(200), Promise.race([ready, wait(500)]).catch(() => {})]);
+		const shown = fade ? Promise.all([wait(200), Promise.race([ready, wait(500)]).catch(() => {})]) : Promise.resolve();
 		shown.then(show, show);
 		// A font that comes after the half second still gets fitted.
 		ready.then(() => pick === clockPick && fitClock(), () => {});
