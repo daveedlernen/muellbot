@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141414">
+<title>Müllbot</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arvo&display=swap">
+<style>
+	* { box-sizing: border-box; min-width: 0; }
+	[hidden] { display: none !important; }
+	html { color-scheme: dark; }
+	body { margin: 0; height: 100vh; height: 100dvh; display: flex; overflow: hidden; background: #141414; color: #ededed; font: 16px/1.5 system-ui, sans-serif; }
+	button, input, select, textarea { font: inherit; color: inherit; }
+	button { cursor: pointer; border: 0; border-radius: 10px; background: transparent; }
+	button:disabled { opacity: 0.4; cursor: default; }
+	:focus-visible { outline: 2px solid #ededed; outline-offset: 2px; }
+	a { color: inherit; }
+	::placeholder { color: #9a9a9a; opacity: 1; }
+	svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+	/* On a phone, the sidebar lies over the chat and the shade closes it. */
+	#sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2; width: min(312px, 82vw); display: none; flex-direction: column; gap: 12px; padding: 16px 8px; background: #1c1c1c; border-right: 1px solid #333; }
+	#shade { position: fixed; inset: 0; z-index: 1; display: none; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	.open #sidebar { display: flex; }
+	.open #shade { display: block; }
+	#new { flex: none; margin: 0 8px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #ededed; color: #141414; font-weight: 600; }
+	#selecting, #selectedActions { flex: none; display: flex; gap: 8px; padding: 0 8px; }
+	#selecting button, #selectedActions button { height: 44px; padding: 0 12px; border: 1px solid #484848; background: #2c2c2c; }
+	#selectedActions button { flex: 1; }
+	.tick { display: flex; align-items: center; gap: 12px; height: 52px; margin: 0; padding: 0 12px; font-size: 16px; font-weight: 400; cursor: pointer; }
+	.tick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #ededed; }
+	.tick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#chats { flex: 1; overflow-y: auto; margin: 0; padding: 2px; list-style: none; }
+	#chats li { border-radius: 10px; margin-bottom: 2px; }
+	#chats li.current { background: #2e2e2e; }
+	.row { display: flex; }
+	.pick { flex: 1; height: 52px; padding: 0 4px 0 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.dots { flex: none; width: 44px; display: grid; place-items: center; color: #c8c8c8; }
+	.dots svg { fill: currentColor; stroke: none; }
+	.menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0 6px 6px; }
+	.menu button, dialog button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+	button.delete { color: #ff9d94; }
+
+	#more { flex: none; padding-top: 8px; border-top: 1px solid #333; }
+	#more button { display: block; width: 100%; padding: 12px; text-align: left; font-weight: 500; }
+	#more button.current { background: #2e2e2e; }
+	#amount { float: right; font-weight: 400; color: #b8b8b8; }
+	.bar { display: block; height: 6px; margin-top: 8px; border-radius: 5px; overflow: hidden; background: #3a3a3a; }
+	.bar span { display: block; height: 100%; background: #ededed; }
+
+	#page { flex: 1; display: flex; flex-direction: column; }
+	header { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 8px; border-bottom: 1px solid #2b2b2b; }
+	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; }
+	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
+	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
+	select, #tokens, #chatTokens, #prompt, #name, #text, #search { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #tokens, #chatTokens, #name, #search { height: 48px; padding: 0 12px; }
+	#prompt, #text { display: block; padding: 12px; resize: vertical; }
+	#keep, #makeDefault { margin-top: 8px; }
+	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
+	.buttons { display: flex; gap: 8px; }
+
+	#left { margin: 0; font-size: 36px; line-height: 1.1; font-weight: 600; }
+	#usage .bar { height: 10px; margin: 12px 0; }
+	#usage p.note { margin: 0; color: #b8b8b8; }
+	#usage dl { margin: 0; border-bottom: 1px solid #2b2b2b; }
+	#usage dl div { display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid #2b2b2b; }
+	#usage dd { margin: 0; font-weight: 500; }
+	#prompts article { padding: 16px; border: 1px solid #333; border-radius: 12px; background: #1c1c1c; }
+	#prompts { gap: 12px; }
+	#models ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
+	#models li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #2b2b2b; }
+	#models li div { flex: 1; overflow-wrap: anywhere; }
+	#models small { display: block; font-size: 14px; color: #b8b8b8; }
+	#models li button { flex: none; }
+	#found:empty { display: none; }
+	#found button.result { flex: 1; padding: 0; text-align: left; display: flex; align-items: center; gap: 12px; }
+	#searchNote { margin: 0; color: #b8b8b8; }
+	h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+	article p { margin: 0 0 12px; font-size: 15px; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.problem { margin: 0; color: #ff9d94; overflow-wrap: anywhere; }
+	#about { padding: 12px 14px; border: 1px solid #333; border-radius: 10px; font-size: 14px; color: #b8b8b8; }
+	#about b { display: block; font-weight: 500; color: #ededed; }
+	#about label { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; font-size: 14px; }
+	#chatTokens { width: 120px; height: 44px; font-size: 16px; }
+	#aboutText, .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.message { margin: 0; }
+	.user { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 18px; background: #2e2e2e; }
+	.cut { margin: -16px 0 0; font-size: 14px; color: #b8b8b8; }
+	#waiting { margin: 0; color: #b8b8b8; }
+	#failed p { margin: 0 0 8px; color: #ff9d94; overflow-wrap: anywhere; }
+	#failed button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
+
+	footer { flex: none; padding: 8px 12px 16px; }
+	footer > * { max-width: 720px; margin: 0 auto; }
+	#problem { margin-bottom: 8px; color: #ff9d94; }
+	#form { display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 16px; border: 1px solid #3a3a3a; border-radius: 28px; background: #1f1f1f; }
+	#form:focus-within { border-color: #8a8a8a; }
+	#message { flex: 1; height: 44px; max-height: 164px; padding: 10px 0; border: 0; outline: 0; resize: none; background: transparent; }
+	#send { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #ededed; color: #141414; }
+	#login { text-align: center; padding: 12px; }
+
+	dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid #484848; border-radius: 14px; background: #242424; color: inherit; }
+	dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+	dialog p { margin: 0 0 20px; }
+	dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+
+	@media (min-width: 800px) {
+		#sidebar { position: static; flex: none; display: flex; width: 300px; }
+		.open #shade, #menu { display: none; }
+		header { padding-left: 16px; }
+	}
+</style>
+
+<nav id="sidebar" aria-label="Sidebar">
+	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
+	<ul id="chats"></ul>
+	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
+	<div id="selectedActions"><button id="exportSelected"></button><button id="deleteSelected" class="delete"></button></div>
+	<div id="more">
+		<button id="openModels">Models</button>
+		<button id="openPrompts">Saved prompts</button>
+		<button id="openUsage">Key usage <span id="amount"></span><span class="bar" aria-hidden="true"><span></span></span></button>
+	</div>
+</nav>
+<button id="shade" aria-label="Close the sidebar"></button>
+
+<div id="page">
+	<header>
+		<button id="menu" aria-label="Open the sidebar"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h16"/></svg></button>
+		<h1 id="title"></h1>
+		<span id="brand">Müllbot</span>
+	</header>
+	<main id="scroller">
+		<div id="setup">
+			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><button id="makeDefault" class="plain">Make default</button></div>
+			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
+			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
+			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
+			<div>
+				<label for="prompt">System prompt</label>
+				<textarea id="prompt" rows="6" placeholder="Optional. Tell the model how to act in this chat."></textarea>
+				<button id="keep" class="plain">Save this prompt</button>
+			</div>
+		</div>
+		<div id="chat">
+			<div id="about">
+				<div id="aboutText"></div>
+				<label>Max tokens <input id="chatTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
+			</div>
+			<div id="messages" style="display: contents"></div>
+			<p id="waiting" role="status">Waiting for the reply…</p>
+			<div id="failed"><p role="alert"></p><button>Try again</button></div>
+		</div>
+		<div id="usage">
+			<p id="usageProblem" class="problem" role="alert"></p>
+			<div id="limit">
+				<p id="left"></p>
+				<span class="bar" aria-hidden="true"><span></span></span>
+				<p class="note" id="limitText"></p>
+			</div>
+			<dl id="amounts"></dl>
+			<p class="note" id="utc">Days, weeks and months start at midnight UTC.</p>
+		</div>
+		<div id="models">
+			<div><label for="search">Add a model</label><input id="search" type="search" autocomplete="off" placeholder="Search OpenRouter by name or id"></div>
+			<p id="searchNote" role="status" hidden></p>
+			<div id="modelsFailed" hidden><p class="problem" role="alert"></p><button class="plain" style="margin-top: 8px">Try again</button></div>
+			<ul id="found"></ul>
+			<div><h2>Your models</h2><ul id="list"></ul></div>
+		</div>
+		<div id="prompts"></div>
+		<form id="edit">
+			<div><label for="name">Name</label><input id="name" autocomplete="off" required></div>
+			<div><label for="text">System prompt</label><textarea id="text" rows="10" required></textarea></div>
+			<p id="editProblem" class="problem" role="alert" hidden></p>
+			<div class="buttons"><button class="main">Save</button><button id="back" type="button" class="plain">Cancel</button></div>
+		</form>
+	</main>
+	<footer>
+		<div id="problem" role="alert" hidden></div>
+		<form id="form">
+			<textarea id="message" rows="1" aria-label="Message" placeholder="Message Müllbot"></textarea>
+			<button id="send" aria-label="Send"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+		</form>
+		<div id="login"><a>Log in</a> to chat.</div>
+	</footer>
+</div>
+
+<dialog id="confirm" aria-labelledby="question">
+	<p id="question"></p>
+	<div><button id="cancel" autofocus>Cancel</button><button id="sure"></button></div>
+</dialog>
+
+<script>
+	// The only address the password is sent to.
+	const WORKER = "https://muellbot.dsanosa.workers.dev";
+	// The models a browser starts with. A model is { id, name, efforts }, and efforts holds the choices
+	// and the one it starts on, or is null when there's nothing to choose.
+	const FIRST_MODELS = [
+		{ id: "google/gemma-4-26b-a4b-it", name: "Gemma 4 26B", efforts: { choices: ["off", "on"], start: "off" } },
+		{ id: "anthropic/claude-sonnet-5.6", name: "Claude Sonnet 5.6", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", efforts: { choices: ["low", "medium", "high", "xhigh"], start: "medium" } },
+		{ id: "mistralai/mistral-5-flash", name: "Mistral 5 Flash", efforts: { choices: ["low", "high", "max"], start: "high" } },
+		{ id: "deepseek/deepseek-v4.1-flash-1214", name: "DeepSeek V4.1 Flash", efforts: { choices: ["none", "low", "high", "max"], start: "high" } },
+	];
+	// Public, so it's asked without the key or the password.
+	const ALL_MODELS = "https://openrouter.ai/api/v1/models";
+	// "off" and "on" are for a model without levels. "none" turns off a model that has them.
+	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+	// Every repository's pages share this browser storage, so the names say whose they are.
+	const SAVED_PASSWORD = "muellbot_password";
+	const SAVED_CHATS = "muellbot_chats";
+	const SAVED_PROMPTS = "muellbot_prompts";
+	const SAVED_MODELS = "muellbot_models";
+	const SAVED_DEFAULT = "muellbot_default_model";
+	const SAVED_TOKENS = "muellbot_max_tokens";
+	// What Max tokens starts on until a number has been used.
+	const FIRST_TOKENS = 8000;
+	const DOTS = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="4" r="1.75"/><circle cx="10" cy="10" r="1.75"/><circle cx="10" cy="16" r="1.75"/></svg>';
+
+	const get = (id) => document.getElementById(id);
+
+	// The login page puts the password after the "#", which browsers don't send to GitHub.
+	const sent = new URLSearchParams(location.hash.slice(1)).get("password");
+	if (sent) {
+		localStorage.setItem(SAVED_PASSWORD, sent);
+		history.replaceState(null, "", location.pathname + location.search);
+	}
+
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, messages }. maxTokens is null
+	// without a maximum. Older chats have no modelName, effort or maxTokens. A message is { role, text, time, cut }, and cut is true when the
+	// reply reached the maximum.
+	// The newest chat is first.
+	let screen = "chat";  // or "usage", "models", "prompts" or "edit". The new chat screen is "chat" too
+	let current = null;   // the open chat's id, or null on the new chat screen
+	let menu = null;      // the id of the chat whose three dots are open
+	let selected = null;  // the ids of the ticked chats, or null when not selecting
+	let whenSure = null;  // what the dialog does after a yes
+	const waiting = new Set();   // ids of chats that wait for a reply
+	const errors = {};           // why the last request of a chat failed
+	let usage = null;            // what the Worker says about the key, or { error }
+	let allModels = null;        // every model on OpenRouter that replies with text, once it has loaded
+	let editing = null;          // the id of the prompt in the form, or null for a new one
+	let cameFrom = "prompts";    // the screen that the form goes back to
+
+	// Always read from the browser, because another tab can change the chats too.
+	function load() {
+		return JSON.parse(localStorage.getItem(SAVED_CHATS) ?? "[]");
+	}
+
+	function save(chats) {
+		localStorage.setItem(SAVED_CHATS, JSON.stringify(chats));
+	}
+
+	// A saved prompt is { id, name, text }.
+	function loadPrompts() {
+		return JSON.parse(localStorage.getItem(SAVED_PROMPTS) ?? "[]");
+	}
+
+	function loadModels() {
+		return JSON.parse(localStorage.getItem(SAVED_MODELS)) ?? FIRST_MODELS;
+	}
+
+	// What new chats start with, as { id, effort }. It's the first model when none was made the default,
+	// or when that one was removed from the list.
+	function loadDefault() {
+		const models = loadModels();
+		const saved = JSON.parse(localStorage.getItem(SAVED_DEFAULT));
+		const model = models.find(({ id }) => id === saved?.id) ?? models[0];
+		const fits = model.id === saved?.id && model.efforts?.choices.includes(saved.effort);
+		return { id: model.id, effort: fits ? saved.effort : model.efforts?.start ?? "" };
+	}
+
+	// A removed model keeps its name in the chats that use it.
+	function modelName({ model, modelName }) {
+		return modelName ?? FIRST_MODELS.find(({ id }) => id === model)?.name ?? model;
+	}
+
+	// Returns false when the chat has been deleted.
+	function addMessage(id, role, text, cut) {
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === id);
+		if (!chat) {
+			return false;
+		}
+		chat.messages.push({ role, text, time: Date.now(), cut });
+		save(chats);
+		return true;
+	}
+
+	function element(tag, className, text) {
+		const made = document.createElement(tag);
+		made.className = className;
+		made.textContent = text;
+		return made;
+	}
+
+	function button(className, text, onClick) {
+		const made = element("button", className, text);
+		made.addEventListener("click", onClick);
+		return made;
+	}
+
+	function showList(chats) {
+		if (!chats.length) {
+			selected = null;
+		}
+		// Another tab can have deleted a ticked chat.
+		selected = selected && new Set(chats.map(({ id }) => id).filter((id) => selected.has(id)));
+		showSelecting(chats.length);
+		get("chats").replaceChildren(...chats.map((chat) => {
+			const item = element("li", screen === "chat" && chat.id === current ? "current" : "", "");
+			if (selected) {
+				const row = element("label", "tick", "");
+				const box = document.createElement("input");
+				box.type = "checkbox";
+				box.checked = selected.has(chat.id);
+				box.addEventListener("change", () => {
+					selected[box.checked ? "add" : "delete"](chat.id);
+					showSelecting(chats.length);
+				});
+				row.append(box, element("span", "", chat.title));
+				item.append(row);
+				return item;
+			}
+			const row = element("div", "row", "");
+			const dots = button("dots", "", () => {
+				menu = menu === chat.id ? null : chat.id;
+				showList(load());
+				get("chats").querySelector(`[data-dots="${chat.id}"]`)?.focus();
+			});
+			dots.innerHTML = DOTS;
+			dots.dataset.dots = chat.id;
+			dots.setAttribute("aria-label", "Options for " + chat.title);
+			dots.setAttribute("aria-expanded", menu === chat.id);
+			row.append(button("pick", chat.title, () => open(chat.id)), dots);
+			item.append(row);
+			if (menu === chat.id) {
+				const options = element("div", "menu", "");
+				options.append(
+					button("export", "Export", () => download(chat.id)),
+					button("delete", "Delete", () => {
+						confirm("Are you sure you want to delete this chat?", "Delete", () => remove([chat.id]));
+					}),
+				);
+				item.append(options);
+			}
+			return item;
+		}));
+	}
+
+	// The buttons below the list. "total" is how many chats there are.
+	function showSelecting(total) {
+		get("select").hidden = Boolean(selected) || !total;
+		get("selecting").hidden = !total;
+		get("selectAll").hidden = get("stopSelecting").hidden = get("selectedActions").hidden = !selected;
+		if (!selected) {
+			return;
+		}
+		get("selectAll").textContent = selected.size === total ? "Select none" : "Select all";
+		get("exportSelected").textContent = `Export (${selected.size})`;
+		get("deleteSelected").textContent = `Delete (${selected.size})`;
+		get("exportSelected").disabled = get("deleteSelected").disabled = !selected.size;
+	}
+
+	function count(chats) {
+		return chats === 1 ? "1 chat" : chats + " chats";
+	}
+
+	function confirm(question, yes, action) {
+		get("question").textContent = question;
+		get("sure").textContent = yes;
+		get("sure").className = yes === "Delete" ? "delete" : "";
+		whenSure = action;
+		get("confirm").showModal();
+	}
+
+	function remove(ids) {
+		save(load().filter((chat) => !ids.includes(chat.id)));
+		menu = null;
+		selected = null;
+		if (screen === "chat" && ids.includes(current)) {
+			const side = document.body.classList.contains("open");
+			open(null);
+			document.body.classList.toggle("open", side);
+		} else {
+			showList(load());
+		}
+	}
+
+	function closeSidebar() {
+		document.body.classList.remove("open");
+		selected = null;
+	}
+
+	function show() {
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === current);
+		if (!chat) {
+			current = null;
+		}
+		showList(chats);
+		get("title").textContent = {
+			chat: chat ? chat.title : "New chat",
+			usage: "Key usage",
+			models: "Models",
+			prompts: "Saved prompts",
+			edit: editing ? "Edit prompt" : "New prompt",
+		}[screen];
+		get("setup").hidden = screen !== "chat" || Boolean(chat);
+		get("chat").hidden = screen !== "chat" || !chat;
+		for (const name of ["usage", "models", "prompts", "edit"]) {
+			get(name).hidden = screen !== name;
+		}
+		document.querySelector("footer").hidden = screen !== "chat";
+		get("openModels").className = screen === "models" ? "current" : "";
+		get("openPrompts").className = screen === "prompts" || screen === "edit" ? "current" : "";
+		get("openUsage").className = screen === "usage" ? "current" : "";
+		showUsage();
+		showModels();
+		showPrompts();
+		showSaved();
+		get("send").disabled = waiting.has(current);
+		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
+		get("form").hidden = !loggedIn;
+		get("login").hidden = loggedIn;
+		if (screen !== "chat" || !chat) {
+			return;
+		}
+		get("aboutText").replaceChildren(element("b", "", modelName(chat) + effortText(chat.effort)), chat.prompt || "No system prompt");
+		// A number that's being typed stays as it is.
+		const field = get("chatTokens");
+		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
+			field.dataset.chat = chat.id;
+			field.value = chat.maxTokens ?? "";
+		}
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, cut }) => [
+			element("p", "message " + role, text),
+			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
+		]));
+		get("waiting").hidden = !waiting.has(chat.id);
+		// Also when the page was closed before the reply came.
+		const failed = !waiting.has(chat.id) && chat.messages.at(-1).role === "user";
+		get("failed").hidden = !failed;
+		get("failed").firstChild.textContent = failed ? errors[chat.id] ?? "There's no reply to this message." : "";
+		get("scroller").scrollTop = get("scroller").scrollHeight;
+	}
+
+	function effortText(effort) {
+		if (!effort) {
+			return "";
+		}
+		const name = EFFORT_NAMES[effort] ?? effort;
+		return name === "Off" || name === "On" ? `, Effort ${name.toLowerCase()}` : `, ${name} effort`;
+	}
+
+	// Lists what the picked model accepts.
+	function showEfforts() {
+		const efforts = loadModels().find(({ id }) => id === get("model").value).efforts;
+		get("effortPart").hidden = !efforts;
+		get("effort").replaceChildren(...(efforts?.choices ?? []).map((effort) => new Option(EFFORT_NAMES[effort] ?? effort, effort)));
+		const usual = loadDefault();
+		get("effort").value = usual.id === get("model").value ? usual.effort : efforts?.start ?? "";
+		showMakeDefault();
+	}
+
+	function showMakeDefault() {
+		const { id, effort } = loadDefault();
+		get("makeDefault").hidden = id === get("model").value && effort === get("effort").value;
+	}
+
+	// Turns what OpenRouter says about a model's reasoning into its effort choices.
+	function effortsOf(reasoning) {
+		if (!reasoning) {
+			return null;
+		}
+		const { mandatory, default_enabled, default_effort } = reasoning;
+		if (reasoning.supported_efforts === undefined) {
+			return mandatory ? null : { choices: ["off", "on"], start: default_enabled ? "on" : "off" };
+		}
+		// OpenRouter lists the highest first, and null means all of them.
+		const levels = [...(reasoning.supported_efforts ?? ["max", "xhigh", "high", "medium", "low", "minimal"])].reverse()
+			.filter((effort) => effort !== "none");
+		const off = reasoning.supported_efforts?.includes("none") ? "none" : "off";
+		const choices = mandatory ? levels : [off, ...levels];
+		const start = !mandatory && (default_enabled === false || default_effort === "none") ? off
+			: [default_effort, "medium"].find((effort) => choices.includes(effort)) ?? choices.at(-1);
+		return { choices, start };
+	}
+
+	// Fills the Models screen and the dropdown on the new chat screen.
+	function showModels() {
+		const models = loadModels();
+		const picked = get("model").value;
+		get("model").replaceChildren(...models.map(({ id, name }) => new Option(id === loadDefault().id ? name + " (default)" : name, id)));
+		if (models.some(({ id }) => id === picked)) {
+			get("model").value = picked;
+			showMakeDefault();
+		} else {
+			get("model").value = loadDefault().id;
+			showEfforts();
+		}
+		get("list").replaceChildren(...models.map((model) => {
+			const item = element("li", "", "");
+			const remove = button("plain", "Remove", () => saveModels(loadModels().filter(({ id }) => id !== model.id)));
+			remove.setAttribute("aria-label", "Remove " + model.name);
+			remove.disabled = models.length === 1;
+			item.append(nameAndId(model), remove);
+			return item;
+		}));
+		showFound();
+	}
+
+	function nameAndId({ id, name }) {
+		const made = element("div", "", name);
+		made.append(element("small", "", id));
+		return made;
+	}
+
+	function showFound() {
+		const words = get("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+		const mine = new Set(loadModels().map(({ id }) => id));
+		const found = !words.length ? [] : (allModels ?? []).filter(({ id, fullName }) => {
+			const text = (fullName + " " + id).toLowerCase();
+			return words.every((word) => text.includes(word));
+		});
+		get("searchNote").textContent = allModels ? "No model matches." : "Loading OpenRouter's models…";
+		get("searchNote").hidden = !words.length || found.length > 0 || !get("modelsFailed").hidden;
+		get("found").replaceChildren(...found.map((model) => {
+			const item = element("li", "", "");
+			const add = button("result", "", () => {
+				const { id, name, efforts } = model;
+				const models = loadModels();
+				if (!models.some((other) => other.id === id)) {
+					saveModels([...models, { id, name, efforts }]);
+				}
+			});
+			add.disabled = mine.has(model.id);
+			add.append(nameAndId(model), element("span", "", add.disabled ? "Added" : "Add"));
+			item.append(add);
+			return item;
+		}));
+	}
+
+	function saveModels(models) {
+		// The last model stays, also when another tab removed the others.
+		if (!models.length) {
+			return show();
+		}
+		try {
+			localStorage.setItem(SAVED_MODELS, JSON.stringify(models));
+		} catch {
+			alertModels("This browser has no room left to save the models. Delete a chat and try again.", false);
+			return;
+		}
+		if (allModels) {
+			get("modelsFailed").hidden = true;
+		}
+		showModels();
+	}
+
+	function alertModels(text, canRetry) {
+		get("modelsFailed").firstChild.textContent = text;
+		get("modelsFailed").lastChild.hidden = !canRetry;
+		get("modelsFailed").hidden = false;
+	}
+
+	async function loadAllModels() {
+		get("modelsFailed").hidden = true;
+		showFound();
+		if (allModels) {
+			return;
+		}
+		try {
+			const reply = await fetch(ALL_MODELS);
+			const { data } = await reply.json();
+			allModels = data.filter(({ architecture }) => architecture.output_modalities.includes("text")).map(({ id, name, reasoning }) => ({
+				id,
+				fullName: name,
+				// Without the company, which is in the id.
+				name: FIRST_MODELS.find((model) => model.id === id)?.name ?? name.replace(/^[^:]+: /, "").trim(),
+				efforts: effortsOf(reasoning),
+			}));
+		} catch {
+			alertModels("OpenRouter's model list didn't load.", true);
+		}
+		showFound();
+	}
+
+	function goTo(name) {
+		screen = name;
+		menu = null;
+		closeSidebar();
+		show();
+		get("scroller").scrollTop = 0;
+	}
+
+	function dollars(amount) {
+		return amount > 0 && amount < 0.01 ? "<$0.01" : "$" + amount.toFixed(2);
+	}
+
+	function showUsage() {
+		const known = Boolean(usage && !usage.error);
+		const limited = known && usage.limit !== null;
+		// With a limit that resets, this is only what counts toward it now.
+		const used = limited ? usage.limit - usage.limit_remaining : usage?.usage;
+		get("amount").textContent = !known ? "" : limited ? `${dollars(used)} of ${dollars(usage.limit)}` : dollars(used) + " used";
+		for (const bar of document.querySelectorAll(".bar")) {
+			bar.hidden = !limited;
+			bar.firstChild.style.width = limited && usage.limit > 0 ? Math.min(100, 100 * used / usage.limit) + "%" : "100%";
+		}
+		get("usageProblem").textContent = usage ? usage.error ?? "" : "";
+		get("usageProblem").hidden = !usage?.error;
+		for (const id of ["limit", "amounts", "utc"]) {
+			get(id).hidden = !known;
+		}
+		if (!known) {
+			return;
+		}
+		const resets = { daily: "The limit resets every day.", weekly: "The limit resets every week.", monthly: "The limit resets every month." };
+		get("left").textContent = limited ? dollars(usage.limit_remaining) + " left" : dollars(used) + " used";
+		get("limitText").textContent = limited
+			? `${dollars(used)} of the ${dollars(usage.limit)} limit is used. ${resets[usage.limit_reset] ?? "The limit doesn't reset."}`
+			: "This key has no limit.";
+		get("amounts").replaceChildren(...[
+			["Today", usage.usage_daily], ["This week", usage.usage_weekly], ["This month", usage.usage_monthly], ["All time", usage.usage],
+		].map(([name, amount]) => {
+			const row = document.createElement("div");
+			row.append(element("dt", "", name), element("dd", "", dollars(amount)));
+			return row;
+		}));
+	}
+
+	async function loadUsage() {
+		const password = localStorage.getItem(SAVED_PASSWORD);
+		if (!password) {
+			usage = { error: "Log in to see the usage." };
+			showUsage();
+			return;
+		}
+		try {
+			const reply = await fetch(WORKER + "/key", { headers: { "Authorization": "Bearer " + password } });
+			const body = await reply.json();
+			usage = reply.ok ? body
+				: { error: reply.status === 404 ? "The Worker can't show the usage yet. It needs the new worker.js." : body.worker };
+		} catch {
+			usage = { error: "The Worker didn't answer." };
+		}
+		showUsage();
+	}
+
+	function showPrompts() {
+		get("prompts").replaceChildren(button("plain", "New prompt", () => edit(null, "", "prompts")), ...loadPrompts().map((prompt) => {
+			const card = document.createElement("article");
+			const buttons = element("div", "buttons", "");
+			buttons.append(
+				button("main", "Start chat", () => {
+					open(null);
+					get("prompt").value = prompt.text;
+					showSaved();
+				}),
+				button("plain", "Edit", () => edit(prompt, prompt.text, "prompts")),
+			);
+			card.append(element("h2", "", prompt.name), element("p", "", prompt.text), buttons);
+			return card;
+		}));
+	}
+
+	// The dropdown on the new chat screen shows which saved prompt is in the box.
+	function showSaved() {
+		const prompts = loadPrompts();
+		const text = get("prompt").value.trim();
+		// Two prompts can have the same text, so the picked one goes first.
+		const picked = prompts.find((prompt) => prompt.id === get("saved").value && prompt.text === text) ?? prompts.find((prompt) => prompt.text === text);
+		get("saved").replaceChildren(new Option("None", ""), ...prompts.map((prompt) => new Option(prompt.name, prompt.id)));
+		get("saved").value = picked ? picked.id : "";
+		get("keep").hidden = !text || Boolean(picked);
+	}
+
+	function edit(prompt, text, from) {
+		editing = prompt ? prompt.id : null;
+		cameFrom = from;
+		get("name").value = prompt ? prompt.name : "";
+		get("text").value = text;
+		get("editProblem").hidden = true;
+		goTo("edit");
+	}
+
+	function open(id) {
+		screen = "chat";
+		current = id;
+		menu = null;
+		closeSidebar();
+		get("problem").hidden = true;
+		get("message").value = "";
+		fitMessage();
+		if (!id) {
+			showModels();
+			get("model").value = loadDefault().id;
+			showEfforts();
+			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
+			get("prompt").value = "";
+		}
+		show();
+	}
+
+	// Shows what's wrong and returns false when Max tokens can't be used.
+	function checkTokens() {
+		const fine = get(current ? "chatTokens" : "tokens").checkValidity();
+		get("problem").textContent = fine ? "" : "Max tokens has to be a whole number of 1 or more, or empty.";
+		get("problem").hidden = fine;
+		return fine;
+	}
+
+	async function ask(id) {
+		const chat = load().find((chat) => chat.id === id);
+		if (!chat || waiting.has(id)) {
+			return;
+		}
+		waiting.add(id);
+		delete errors[id];
+		show();
+		if (chat.maxTokens) {
+			try {
+				localStorage.setItem(SAVED_TOKENS, chat.maxTokens);
+			} catch {
+				// Without room for it, the next new chat starts on the number from before.
+			}
+		}
+		const { text, cut, error } = await request(chat);
+		waiting.delete(id);
+		if (error) {
+			errors[id] = error;
+		} else {
+			try {
+				addMessage(id, "assistant", text, cut);
+			} catch {
+				errors[id] = "The reply came, but this browser has no room left to save it. Delete a chat and try again.";
+			}
+		}
+		if (screen === "chat" && current === id) {
+			show();
+		}
+		loadUsage();
+	}
+
+	async function request({ model, effort, prompt, maxTokens, messages }) {
+		try {
+			const reply = await fetch(WORKER + "/chat/completions", {
+				method: "POST",
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				body: JSON.stringify({
+					model,
+					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
+					...(maxTokens ? { max_tokens: maxTokens } : {}),
+					messages: [
+						...(prompt ? [{ role: "system", content: prompt }] : []),
+						...messages.map(({ role, text }) => ({ role, content: text })),
+					],
+				}),
+			});
+			const body = await reply.json();
+			if (reply.status === 401) {
+				// The password was changed in the Worker, so the page asks for the login again.
+				localStorage.removeItem(SAVED_PASSWORD);
+			}
+			const text = body.choices?.[0]?.message?.content;
+			const cut = body.choices?.[0]?.finish_reason === "length" || undefined;
+			if (reply.ok && text) {
+				return { text, cut };
+			}
+			if (reply.ok && cut) {
+				return { error: "The model used the whole reply length on thinking." };
+			}
+			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
+		} catch {
+			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	// For example 2026-12-31_21h30, in this device's time zone.
+	function stamp(time) {
+		const date = new Date(time);
+		const two = (number) => String(number).padStart(2, "0");
+		return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}_${two(date.getHours())}h${two(date.getMinutes())}`;
+	}
+
+	function markdown(chat) {
+		const { model, prompt, messages } = chat;
+		let turn = 0;
+		const turns = messages.map(({ role, text, time }) => {
+			turn += role === "user" ? 1 : 0;
+			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${text}`;
+		});
+		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
+		return ["# System Prompt", prompt || "None", "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
+	}
+
+	function download(id) {
+		const chat = load().find((chat) => chat.id === id);
+		if (!chat) {
+			return show();
+		}
+		saveFile(fileName(chat) + ".md", markdown(chat), "text/markdown");
+		menu = null;
+		showList(load());
+	}
+
+	// The title without the characters that file names can't have.
+	function fileName({ title }) {
+		return [...title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "")].slice(0, 80).join("").replace(/^[. ]+|[. ]+$/g, "") || "chat";
+	}
+
+	function saveFile(name, content, type) {
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(new Blob([content], { type }));
+		link.download = name;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+	}
+
+	function exportSelected() {
+		const chats = load().filter((chat) => selected?.has(chat.id));
+		if (!chats.length) {
+			return show();
+		}
+		if (chats.length === 1) {
+			return download(chats[0].id);
+		}
+		// Some systems don't tell capital letters apart in file names.
+		const taken = new Set();
+		const files = chats.map((chat) => {
+			const title = fileName(chat);
+			let name = title;
+			for (let number = 2; taken.has(name.toLowerCase()); number++) {
+				name = `${title} (${number})`;
+			}
+			taken.add(name.toLowerCase());
+			return { name: name + ".md", text: markdown(chat) };
+		});
+		saveFile(`muellbot-chats_${stamp(Date.now())}.zip`, zip(files), "application/zip");
+	}
+
+	// A zip file without compression: each file after a header, and then a list of them all.
+	function zip(files) {
+		const encoder = new TextEncoder();
+		// Every number in a zip is stored with its lowest byte first, in 2 or 4 bytes.
+		const bytes = (...fields) => Uint8Array.from(fields.flatMap(([size, number]) => Array.from({ length: size }, (_, i) => number >>> (8 * i) & 255)));
+		const now = new Date();
+		const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+		const day = now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate();
+		const parts = [];
+		const list = [];
+		let position = 0;
+		for (const file of files) {
+			const name = encoder.encode(file.name);
+			const text = encoder.encode(file.text);
+			// Version 2.0, names in UTF-8, no compression, time, day, checksum, size twice, length of the name.
+			const about = [[2, 20], [2, 0x800], [2, 0], [2, time], [2, day], [4, checksum(text)], [4, text.length], [4, text.length], [2, name.length], [2, 0]];
+			parts.push(bytes([4, 0x04034b50], ...about), name, text);
+			list.push(bytes([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, position]), name);
+			position += 30 + name.length + text.length;
+		}
+		const length = list.reduce((sum, part) => sum + part.length, 0);
+		return new Blob([...parts, ...list, bytes([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, length], [4, position], [2, 0])]);
+	}
+
+	// The CRC-32 that zip files use.
+	function checksum(data) {
+		let sum = -1;
+		for (const byte of data) {
+			sum ^= byte;
+			for (let bit = 0; bit < 8; bit++) {
+				sum = sum >>> 1 ^ (sum & 1 ? 0xedb88320 : 0);
+			}
+		}
+		return ~sum >>> 0;
+	}
+
+	// The message box grows with the text.
+	function fitMessage() {
+		const box = get("message");
+		box.style.height = "";
+		box.style.height = Math.max(44, box.scrollHeight) + "px";
+	}
+
+	get("model").addEventListener("change", showEfforts);
+	get("effort").addEventListener("change", showMakeDefault);
+	get("makeDefault").addEventListener("click", () => {
+		get("problem").hidden = true;
+		try {
+			localStorage.setItem(SAVED_DEFAULT, JSON.stringify({ id: get("model").value, effort: get("effort").value }));
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the default. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return;
+		}
+		showModels();
+	});
+	get("login").firstChild.href = WORKER;
+	get("openModels").addEventListener("click", () => {
+		get("search").value = "";
+		goTo("models");
+		loadAllModels();
+	});
+	get("search").addEventListener("input", showFound);
+	get("modelsFailed").lastChild.addEventListener("click", loadAllModels);
+	get("openPrompts").addEventListener("click", () => goTo("prompts"));
+	get("openUsage").addEventListener("click", () => {
+		goTo("usage");
+		loadUsage();
+	});
+	get("saved").addEventListener("change", () => {
+		get("prompt").value = loadPrompts().find((prompt) => prompt.id === get("saved").value)?.text ?? "";
+		showSaved();
+	});
+	get("prompt").addEventListener("input", showSaved);
+	get("keep").addEventListener("click", () => edit(null, get("prompt").value.trim(), "chat"));
+	get("back").addEventListener("click", () => goTo(cameFrom));
+	get("edit").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const name = get("name").value.trim();
+		const text = get("text").value.trim();
+		get("editProblem").hidden = true;
+		try {
+			if (!name || !text) {
+				throw new Error("Fill in the name and the system prompt.");
+			}
+			const prompts = loadPrompts();
+			const old = prompts.find((prompt) => prompt.id === editing);
+			if (old) {
+				Object.assign(old, { name, text });
+			} else {
+				prompts.push({ id: crypto.randomUUID(), name, text });
+			}
+			localStorage.setItem(SAVED_PROMPTS, JSON.stringify(prompts));
+		} catch (error) {
+			get("editProblem").textContent = error instanceof DOMException ? "This browser has no room left to save the prompt." : error.message;
+			get("editProblem").hidden = false;
+			return;
+		}
+		if (cameFrom === "chat") {
+			get("prompt").value = text;
+		}
+		goTo(cameFrom);
+	});
+	get("menu").addEventListener("click", () => document.body.classList.add("open"));
+	get("shade").addEventListener("click", () => {
+		closeSidebar();
+		showList(load());
+	});
+	get("new").addEventListener("click", () => open(null));
+	get("failed").lastChild.addEventListener("click", () => {
+		if (checkTokens()) {
+			ask(current);
+		}
+	});
+	get("chatTokens").addEventListener("input", () => {
+		if (!checkTokens()) {
+			return;
+		}
+		const chats = load();
+		const chat = chats.find((chat) => chat.id === current);
+		if (chat) {
+			chat.maxTokens = get("chatTokens").valueAsNumber || null;
+			save(chats);
+		}
+	});
+	get("message").addEventListener("input", fitMessage);
+	get("message").addEventListener("keydown", (event) => {
+		// On a phone, Enter starts a new line and the button sends.
+		if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
+			event.preventDefault();
+			get("form").requestSubmit();
+		}
+	});
+	get("form").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const text = get("message").value.trim();
+		if (!text || waiting.has(current) || !checkTokens()) {
+			return;
+		}
+		try {
+			if (!current || !addMessage(current, "user", text)) {
+				const id = crypto.randomUUID();
+				save([{
+					id,
+					title: text.replace(/\s+/g, " "),
+					model: get("model").value,
+					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
+					effort: get("effort").value || undefined,
+					prompt: get("prompt").value.trim(),
+					maxTokens: get("tokens").valueAsNumber || null,
+					messages: [{ role: "user", text, time: Date.now() }],
+				}, ...load()]);
+				current = id;
+			}
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the message. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return;
+		}
+		get("problem").hidden = true;
+		get("message").value = "";
+		fitMessage();
+		ask(current);
+	});
+	get("cancel").addEventListener("click", () => get("confirm").close());
+	get("sure").addEventListener("click", () => {
+		get("confirm").close();
+		whenSure();
+	});
+	get("select").addEventListener("click", () => {
+		selected = new Set();
+		menu = null;
+		showList(load());
+	});
+	get("stopSelecting").addEventListener("click", () => {
+		selected = null;
+		showList(load());
+	});
+	get("selectAll").addEventListener("click", () => {
+		const chats = load();
+		selected = new Set(selected.size < chats.length ? chats.map(({ id }) => id) : []);
+		showList(chats);
+	});
+	get("deleteSelected").addEventListener("click", () => {
+		const ids = [...selected];
+		confirm(`Are you sure you want to delete ${count(ids.length)}?`, "Delete", () => remove(ids));
+	});
+	get("exportSelected").addEventListener("click", () => confirm(`Export ${count(selected.size)}?`, "Export", exportSelected));
+	// Another tab changed the chats or the login.
+	addEventListener("storage", show);
+
+	open(null);
+	loadUsage();
+</script>
+</html>
