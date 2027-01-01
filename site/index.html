@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#141414">
 <title>Müllbot</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arvo&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arvo:wght@700&display=swap">
 <style>
 	* { box-sizing: border-box; min-width: 0; }
 	[hidden] { display: none !important; }
@@ -53,7 +53,7 @@
 	header { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 8px; border-bottom: 1px solid #2b2b2b; }
 	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; }
+	#brand { flex: none; margin-left: auto; padding-left: 12px; font-family: Arvo, serif; font-weight: 700; }
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
@@ -127,8 +127,75 @@
 	dialog p { margin: 0 0 20px; }
 	dialog div { display: flex; justify-content: flex-end; gap: 8px; }
 
+	/* Settings, the voice lists and the model details page. */
+	.heading { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+	.group { display: flex; flex-direction: column; gap: 12px; }
+	.note { margin: 0; font-size: 14px; color: #b8b8b8; }
+	.settingRows { border-bottom: 1px solid #2b2b2b; }
+	.setting { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 4px 14px 0; text-align: left; border-top: 1px solid #2b2b2b; border-radius: 0; }
+	.setting > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+	.setting small { font-size: 14px; color: #b8b8b8; }
+	.setting b { font-weight: 500; }
+	.setting .cost { font-size: 14px; color: #ededed; }
+	.choices { margin: 0 -12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+	.choice { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; }
+	.choice > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+	.choice[aria-pressed="true"] { background: #1f1f1f; }
+	.choice small { font-size: 14px; color: #b8b8b8; }
+	.choice .name { font-weight: 500; }
+	.choice .cost { font-size: 15px; }
+	.check { flex: none; width: 22px; height: 22px; }
+	.voiceRow { display: flex; align-items: center; gap: 8px; padding-right: 4px; border-radius: 10px; }
+	.voiceRow:has([aria-pressed="true"]) { background: #1f1f1f; }
+	.voiceRow .choice { height: 52px; padding-top: 0; padding-bottom: 0; background: transparent; }
+	.hear { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #484848; border-radius: 22px; background: #2c2c2c; }
+	.withIcon { display: inline-flex; align-items: center; gap: 8px; }
+	.sampleRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	#voiceWide { display: flex; gap: 8px; }
+	#voiceWide select { flex: 1; }
+	#modelCost { margin: 0; font-size: 36px; line-height: 1.1; font-weight: 600; }
+	#modelFacts { margin: 0; border-bottom: 1px solid #2b2b2b; }
+	#modelFacts div { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid #2b2b2b; }
+	#modelFacts dd { margin: 0; font-weight: 500; text-align: right; }
+	#list .open { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0; text-align: left; }
+	#list .open > span { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#list .open small { color: #b8b8b8; }
+	#list .open small.cost { color: #ededed; }
+	.chevron { flex: none; color: #b8b8b8; }
+	#costLine, #effortNote { margin: 8px 0 0; }
+	button.inline { padding: 0; border-radius: 4px; text-decoration: underline; color: #ededed; font-size: inherit; }
+	#back2 { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+	.wideOnly { display: none; }
+	#sortRow { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+	#sortRow h2 { margin: 0; }
+	#sortPart { display: flex; align-items: center; gap: 10px; }
+	#sortPart .note { flex: none; }
+	#sorter { flex: 1; display: flex; gap: 4px; padding: 4px; border: 1px solid #3a3a3a; border-radius: 12px; background: #1f1f1f; }
+	#sorter button { flex: 1; height: 36px; border-radius: 8px; font-size: 15px; }
+	#sorter button[aria-pressed="true"] { background: #ededed; color: #141414; font-weight: 600; }
+	#models li.company { display: block; padding: 16px 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+
+	/* The chat's settings stay under the header once the box at the top of the chat is scrolled past. */
+	#pinSpot { position: relative; height: 0; }
+	#pinned { position: absolute; top: 0; left: 0; right: 0; padding: 0 4px 0 16px; border-bottom: 1px solid #2b2b2b; background: #1c1c1c; font-size: 14px; color: #b8b8b8; }
+	#pinned > div { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 4px; }
+	#pinOpen { align-items: flex-start !important; padding-bottom: 12px; }
+	#pinOpen > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; }
+	#pinModel { font-weight: 500; color: #ededed; }
+	#pinPrompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+	#pinOpen label { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; font-size: 14px; font-weight: 400; }
+	#pinTokens { width: 120px; height: 44px; padding: 0 12px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; font-size: 16px; }
+	#pinLine { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#pinLine b { font-weight: 500; color: #ededed; }
+	.arrow { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+
 	@media (min-width: 800px) {
 		#sidebar { position: static; flex: none; display: flex; width: 300px; }
+		.wideOnly { display: flex; }
+		#sortRow { flex-direction: row; align-items: center; gap: 16px; }
+		#sortRow h2 { flex: 1; }
+		#sorter { flex: none; width: 320px; }
+		.phoneOnly { display: none !important; }
 		.open #shade, #menu { display: none; }
 		header { padding-left: 16px; }
 	}
@@ -146,6 +213,7 @@
 		<button id="openModels">Models</button>
 		<button id="openPrompts">Saved prompts</button>
 		<button id="openUsage">Key usage</button>
+		<button id="openSettings">Settings</button>
 	</div>
 </nav>
 <button id="shade" aria-label="Close the sidebar"></button>
@@ -153,13 +221,30 @@
 <div id="page">
 	<header>
 		<button id="menu" aria-label="Open the sidebar"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h16"/></svg></button>
+		<button id="back2" aria-label="Back" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M14 4l-7 7 7 7"/></svg></button>
 		<h1 id="title"></h1>
 		<span id="brand">Müllbot</span>
 	</header>
+	<div id="pinSpot">
+		<div id="pinned" hidden>
+			<div id="pinOpen">
+				<div>
+					<span id="pinModel"></span>
+					<span id="pinPrompt"></span>
+					<label>Max tokens <input id="pinTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
+				</div>
+				<button id="fold" class="arrow" aria-label="Fold the chat's settings" aria-expanded="true"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 14l6-6 6 6"/></svg></button>
+			</div>
+			<div id="pinFolded">
+				<span id="pinLine"></span>
+				<button id="unfold" class="arrow" aria-label="Show the chat's settings" aria-expanded="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 8l6 6 6-6"/></svg></button>
+			</div>
+		</div>
+	</div>
 	<main id="scroller">
 		<div id="setup">
-			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><button id="makeDefault" class="plain">Make default</button></div>
-			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
+			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button></p><button id="makeDefault" class="plain">Make default</button></div>
+			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select><p id="effortNote" class="note">More effort means more thinking, which is paid like the reply.</p></div>
 			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
 			<label class="tick" style="padding: 0"><input id="canEdit" type="checkbox" autocomplete="off">Can edit Müllbot</label>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
@@ -196,9 +281,58 @@
 			<p id="searchNote" role="status" hidden></p>
 			<div id="modelsFailed" hidden><p class="problem" role="alert"></p><button class="plain" style="margin-top: 8px">Try again</button></div>
 			<ul id="found"></ul>
-			<div><h2>Your models</h2><ul id="list"></ul></div>
+			<div>
+				<div id="sortRow"><h2>Your models</h2><div id="sortPart"><span class="note">Sort by</span><div id="sorter" role="group" aria-label="Sort your models"><button data-sort="price">Price</button><button data-sort="name">Name</button><button data-sort="company">Company</button></div></div></div>
+				<ul id="list"></ul>
+			</div>
 		</div>
 		<div id="prompts"></div>
+		<div id="settings">
+			<div class="group">
+				<h2 class="heading">Reading aloud</h2>
+				<p id="speechProblem" class="problem" role="alert" hidden></p>
+				<div class="settingRows phoneOnly">
+					<button id="openSpeakers" class="setting"><span><small>Voice model</small><b id="speakerName"></b><span id="speakerCost" class="cost"></span><small id="speakerRate"></small></span><svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+					<button id="openVoices" class="setting"><span><small>Voice</small><b id="voiceName"></b><span id="voiceCount" class="cost"></span><small>Voices cost the same within a model</small></span><svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+				</div>
+				<div class="group wideOnly">
+					<label style="margin: 0">Voice model</label>
+					<ul id="speakersWide" class="choices"></ul>
+					<button id="allWide" class="plain" style="align-self: flex-start"></button>
+					<label for="voicePick" style="margin: 12px 0 0">Voice</label>
+					<div id="voiceWide"><select id="voicePick" autocomplete="off"></select></div>
+					<p id="voicesWideNote" class="note"></p>
+				</div>
+				<div class="sampleRow"><button id="sample" class="plain withIcon"></button><span id="sampleCost" class="note"></span></div>
+				<p class="note">OpenRouter only reads aloud while at least $0.50 is left on the key.</p>
+			</div>
+			<div class="group">
+				<h2 class="heading">Dictation and conversation</h2>
+				<div class="settingRows"><div class="setting"><span><small>Listening model</small><b>Voxtral Mini Transcribe 3.1</b><span id="listenerCost" class="cost"></span><small id="listenerRate"></small></span></div></div>
+			</div>
+			<p id="basis" class="note"></p>
+		</div>
+		<div id="speakers">
+			<p class="note">Cheapest first. Prices from OpenRouter.</p>
+			<p id="speakersProblem" class="problem" role="alert" hidden></p>
+			<ul id="speakerList" class="choices"></ul>
+			<button id="allPhone" class="plain" style="align-self: flex-start"></button>
+		</div>
+		<div id="voices">
+			<p id="voicesNote" class="note"></p>
+			<p id="voicesProblem" class="problem" role="alert" hidden></p>
+			<ul id="voiceList" class="choices"></ul>
+		</div>
+		<div id="modelPage">
+			<div style="display: flex; flex-direction: column; gap: 4px">
+				<p id="modelId" class="note" style="overflow-wrap: anywhere"></p>
+				<p id="modelCost"></p>
+				<p id="modelBasis" class="note"></p>
+			</div>
+			<dl id="modelFacts"></dl>
+			<p class="note">Prices from OpenRouter. Some providers charge more for the same model.</p>
+			<div class="buttons"><button id="modelDefault" class="main">Make default</button><button id="modelRemove" class="plain">Remove</button></div>
+		</div>
 		<form id="edit">
 			<div><label for="name">Name</label><input id="name" autocomplete="off" required></div>
 			<div><label for="text">System prompt</label><textarea id="text" rows="10" required></textarea></div>
@@ -297,8 +431,33 @@
 	];
 	// Both are on OpenRouter. This one turns speech into text.
 	const LISTENER = "mistralai/voxtral-mini-transcribe-3-1";
-	// This one reads aloud, as MP3. OpenRouter lists the voices under /api/v1/audio/speech/models.
-	const SPEAKER = { model: "elevenlabs/eleven-v4-turbo", voice: "sarah", response_format: "mp3" };
+	// This one reads aloud until another is picked in Settings.
+	const FIRST_SPEAKER = { model: "elevenlabs/eleven-v4-turbo", name: "Eleven v4 Turbo", voice: "sarah", format: "mp3" };
+	// Public, so they're asked without the key or the password. The first has the prices, the second the voices.
+	const SPEECH_MODELS = "https://openrouter.ai/api/v1/models?output_modalities=speech";
+	const SPEECH_VOICES = "https://openrouter.ai/api/v1/audio/speech/models";
+	const LISTENING_MODELS = "https://openrouter.ai/api/v1/models?output_modalities=transcription";
+	// Sound the browser can play, best first.
+	const PLAYABLE = ["mp3", "wav", "aac", "opus", "flac"];
+	// The voice model picked in Settings, as { model, name, voice, format }. voice is null for models without voices.
+	const SAVED_SPEAKER = "muellbot_speaker";
+	// "1" when the chat's settings under the header are folded to one line.
+	const SAVED_FOLDED = "muellbot_settings_folded";
+	// What "Play a sample" reads.
+	const SAMPLE = "Hi, this is how I sound when I read Müllbot's replies aloud.";
+	// Cost estimates use the average reply in the chats, or this many characters before there are replies.
+	const USUAL_REPLY = 1200;
+	// Before there are replies to go by, a chat model's cost is worked out for a reply of this many tokens in a chat of that many.
+	const REPLY_TOKENS = 800;
+	const CHAT_TOKENS = 2000;
+	// How many of the newest replies the averages use.
+	const PAID_REPLIES = 20;
+	// How Models sorts your models: "price", "name" or "company".
+	const SAVED_SORT = "muellbot_model_sort";
+	// Makers whose names aren't just the start of the id with a capital.
+	const COMPANIES = { openai: "OpenAI", mistralai: "Mistral", deepseek: "DeepSeek", "meta-llama": "Meta", "x-ai": "xAI", qwen: "Qwen", moonshotai: "Moonshot AI", "z-ai": "Z.ai", minimax: "MiniMax" };
+	// How many voice models show before "Show all".
+	const FIRST_SPEAKERS = 8;
 	// These are in seconds. In a conversation, the message is sent after this much silence.
 	const PAUSE = 1.5;
 	// Anything shorter is a noise and not speech.
@@ -337,10 +496,11 @@
 
 	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, messages }. maxTokens is null
 	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. A message is
-	// { role, text, time, cut, commits }. cut is true when the reply reached the maximum. commits is on the
+	// { role, text, time, cut, commits, cost, tokens }. cut is true when the reply reached the maximum. cost and tokens
+	// are what OpenRouter charged for a reply, on replies from after costs were saved. commits is on the
 	// user's message that led to them, and a commit is { path, url, message }.
 	// The newest chat is first.
-	let screen = "chat";  // or "usage", "models", "prompts" or "edit". The new chat screen is "chat" too
+	let screen = "chat";  // or "usage", "models", "modelPage", "prompts", "edit", "settings", "speakers" or "voices". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
 	let menu = null;      // the id of the chat whose three dots are open
 	let selected = null;  // the ids of the ticked chats, or null when not selecting
@@ -356,6 +516,12 @@
 	let voiceNext = null;        // what the right button of the voice bar does
 	let reading = null;          // the time of the message that's being read aloud
 	let sound = null;            // the AudioContext, which browsers only start after a click
+	let speakers = null;         // the voice models, cheapest first, once they've loaded, or { error }
+	let listenerPrice = null;    // what the listening model costs a second, once it's loaded
+	let allSpeakers = false;     // true when the lists show every voice model
+	let sampling = null;         // the voice whose sample is playing, or "" for the picked one
+	let detailsOf = null;        // the id of the model on the details page
+	let aboutGone = false;       // true when the box at the top of the chat has been scrolled past
 
 	// Always read from the browser, because another tab can change the chats too.
 	function load() {
@@ -410,13 +576,16 @@
 	}
 
 	// Returns false when the chat has been deleted.
-	function addMessage(id, role, text, cut) {
+	function addMessage(id, role, text, cut, spent) {
 		const chats = load();
 		const chat = chats.find((chat) => chat.id === id);
 		if (!chat) {
 			return false;
 		}
-		chat.messages.push({ role, text, time: Date.now(), cut });
+		// cost is in dollars and tokens is [in, out], when OpenRouter said what the reply cost.
+		const paid = Number.isFinite(spent?.cost) ? { cost: spent.cost } : {};
+		const counted = Number.isFinite(spent?.input) && Number.isFinite(spent?.output) ? { tokens: [spent.input, spent.output] } : {};
+		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted });
 		save(chats);
 		return true;
 	}
@@ -563,20 +732,33 @@
 			models: "Models",
 			prompts: "Saved prompts",
 			edit: editing ? "Edit prompt" : "New prompt",
+			settings: "Settings",
+			speakers: "Voice model",
+			voices: "Voice",
+			modelPage: loadModels().find(({ id }) => id === detailsOf)?.name ?? "Model",
 		}[screen];
 		get("setup").hidden = screen !== "chat" || Boolean(chat);
 		get("chat").hidden = screen !== "chat" || !chat;
-		for (const name of ["usage", "models", "prompts", "edit"]) {
+		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage"]) {
 			get(name).hidden = screen !== name;
 		}
+		const backTo = { speakers: "settings", voices: "settings", modelPage: "models" }[screen];
+		get("back2").hidden = !backTo;
+		get("back2").dataset.to = backTo ?? "";
+		get("menu").style.visibility = backTo ? "hidden" : "";
+		get("menu").style.position = backTo ? "absolute" : "";
 		document.querySelector("footer").hidden = screen !== "chat";
-		get("openModels").className = screen === "models" ? "current" : "";
+		get("openModels").className = screen === "models" || screen === "modelPage" ? "current" : "";
+		get("openSettings").className = ["settings", "speakers", "voices"].includes(screen) ? "current" : "";
 		get("openPrompts").className = screen === "prompts" || screen === "edit" ? "current" : "";
 		get("openUsage").className = screen === "usage" ? "current" : "";
 		showUsage();
 		showModels();
 		showPrompts();
 		showSaved();
+		showSettings();
+		showModelPage();
+		showPinned();
 		get("send").disabled = get("talk").disabled = waiting.has(current);
 		get("line").textContent = LINES[chat ? lineOf(chat) : newLine];
 		showForm();
@@ -661,15 +843,36 @@
 			get("model").value = loadDefault().id;
 			showEfforts();
 		}
-		get("list").replaceChildren(...models.map((model) => {
+		showCostLine();
+		const sort = ["price", "name", "company"].includes(localStorage.getItem(SAVED_SORT)) ? localStorage.getItem(SAVED_SORT) : "price";
+		for (const choice of document.querySelectorAll("#sorter button")) {
+			choice.setAttribute("aria-pressed", String(choice.dataset.sort === sort));
+		}
+		const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+		const sorted = [...models].sort({
+			// Models without a price go last.
+			price: (a, b) => (chatDollars(a.id) ?? Infinity) - (chatDollars(b.id) ?? Infinity) || byName(a, b),
+			name: byName,
+			company: (a, b) => companyOf(a.id).localeCompare(companyOf(b.id), undefined, { sensitivity: "base" }) || byName(a, b),
+		}[sort]);
+		get("list").replaceChildren(...sorted.flatMap((model, i) => {
+			const heading = sort === "company" && companyOf(model.id) !== companyOf(sorted[i - 1]?.id ?? "")
+				? [element("li", "company", companyOf(model.id))] : [];
 			const item = element("li", "", "");
-			const remove = button("plain", "Remove", () => saveModels(loadModels().filter(({ id }) => id !== model.id)));
-			remove.setAttribute("aria-label", "Remove " + model.name);
-			remove.disabled = models.length === 1;
-			item.append(nameAndId(model), remove);
-			return item;
+			const opener = button("open", "", () => {
+				detailsOf = model.id;
+				goTo("modelPage");
+			});
+			const words = element("span", "", model.name);
+			const [cost, rate] = chatCost(model.id);
+			words.append(element("small", "cost", cost), element("small", "", rate));
+			opener.append(words);
+			opener.insertAdjacentHTML("beforeend", CHEVRON);
+			item.append(opener);
+			return [...heading, item];
 		}));
 		showFound();
+		showCostLine();
 	}
 
 	function nameAndId({ id, name }) {
@@ -735,8 +938,10 @@
 		try {
 			const reply = await fetch(ALL_MODELS);
 			const { data } = await reply.json();
-			allModels = data.filter(({ architecture }) => architecture.output_modalities.includes("text")).map(({ id, name, reasoning }) => ({
+			allModels = data.filter(({ architecture }) => architecture.output_modalities.includes("text")).map(({ id, name, reasoning, pricing, context_length }) => ({
 				id,
+				pricing,
+				context: context_length,
 				fullName: name,
 				// Without the company, which is in the id.
 				name: FIRST_MODELS.find((model) => model.id === id)?.name ?? name.replace(/^[^:]+: /, "").trim(),
@@ -745,7 +950,9 @@
 		} catch {
 			alertModels("OpenRouter's model list didn't load.", true);
 		}
-		showFound();
+		// The prices came with the list.
+		showModels();
+		showModelPage();
 	}
 
 	function closePanel() {
@@ -948,14 +1155,14 @@
 				// Without room for it, the next new chat starts on the number from before.
 			}
 		}
-		const { text, cut, error } = await request(chat);
+		const { text, cut, error, spent } = await request(chat);
 		waiting.delete(id);
 		delete steps[id];
 		if (error) {
 			errors[id] = error;
 		} else {
 			try {
-				addMessage(id, "assistant", text, cut);
+				addMessage(id, "assistant", text, cut, spent);
 			} catch {
 				errors[id] = "The reply came, but this browser has no room left to save it. Delete a chat and try again.";
 			}
@@ -969,17 +1176,22 @@
 	// Asks the model, and again after each time it used tools, until it replies with text.
 	async function request(chat) {
 		const work = [];   // the model's tool calls and their results, which aren't saved
+		// What all the requests for this reply cost, as OpenRouter counts it. Stays unknown if one didn't say.
+		let spent = { cost: 0, input: 0, output: 0 };
 		for (let i = 0; i < MOST_REQUESTS; i++) {
-			const { message, cut, error } = await askModel(chat, work);
+			const { message, cut, error, spent: more } = await askModel(chat, work);
 			if (error) {
 				return { error };
+			}
+			for (const part of ["cost", "input", "output"]) {
+				spent[part] += more[part];
 			}
 			const calls = chat.canEdit ? message.tool_calls ?? [] : [];
 			if (cut && (calls.length || (chat.canEdit && !message.content))) {
 				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
 			}
 			if (!calls.length) {
-				return message.content ? { text: message.content, cut }
+				return message.content ? { text: message.content, cut, spent }
 					: { error: cut ? "The model used the whole reply length on thinking." : "The model sent back no text (status 200)." };
 			}
 			// Some models need their reasoning back to go on after a tool.
@@ -1025,7 +1237,10 @@
 			}
 			const choice = body.choices?.[0];
 			if (reply.ok && choice?.message) {
-				return { message: choice.message, cut: choice.finish_reason === "length" || undefined };
+				// OpenRouter says in each answer what it charged and how many tokens went in and out.
+				const { cost, prompt_tokens, completion_tokens } = body.usage ?? {};
+				const spent = { cost: Number(cost), input: Number(prompt_tokens), output: Number(completion_tokens) };
+				return { message: choice.message, cut: choice.finish_reason === "length" || undefined, spent };
 			}
 			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
 		} catch {
@@ -1236,9 +1451,9 @@
 
 	// Runs "work" until it's done or stopVoice is called. It has to start in a click, because
 	// browsers block the sound otherwise.
-	async function startVoice(work) {
+	async function startVoice(work, problem = get("problem")) {
 		stopVoice();
-		get("problem").hidden = true;
+		problem.hidden = true;
 		sound ??= new AudioContext();
 		sound.resume();
 		const mine = voice = new AbortController();
@@ -1246,8 +1461,8 @@
 			await work(mine.signal);
 		} catch (error) {
 			if (!mine.signal.aborted) {
-				get("problem").textContent = error.message;
-				get("problem").hidden = false;
+				problem.textContent = error.message;
+				problem.hidden = false;
 			}
 		}
 		if (voice === mine) {
@@ -1259,8 +1474,10 @@
 		voice?.abort();
 		voice = null;
 		reading = null;
+		sampling = null;
 		showVoice("");
 		showReading();
+		showSampling();
 	}
 
 	// Turns speech into text in the message box.
@@ -1486,10 +1703,12 @@
 
 	// Reads in parts, so it starts before the whole text has been turned into speech. Returns false
 	// when there's nothing to read.
-	async function speak(text, signal) {
+	async function speak(text, signal, speaker = loadSpeaker()) {
 		const parts = speechParts(text);
+		const { model, voice, format } = speaker;
 		const load = async (part) => {
-			const reply = await askVoice("/audio/speech", JSON.stringify({ ...SPEAKER, input: part }), { "Content-Type": "application/json" }, signal);
+			const request = { model, ...(voice ? { voice } : {}), response_format: format ?? "mp3", input: part };
+			const reply = await askVoice("/audio/speech", JSON.stringify(request), { "Content-Type": "application/json" }, signal);
 			const data = await reply.arrayBuffer();
 			try {
 				return await sound.decodeAudioData(data);
@@ -1565,6 +1784,482 @@
 			: answer?.worker || answer?.error?.message || `The speech request failed (status ${reply.status}).`);
 	}
 
+	// Settings, the voice models and what things cost.
+	const CHEVRON = '<svg class="chevron" aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg>';
+	const CHECK = '<svg class="check" aria-hidden="true" width="22" height="22" viewBox="0 0 22 22"><path d="M4 11.5l4.5 4.5L18 6.5"/></svg>';
+	const PLAY = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 22 22"><path d="M7 4.5v13l11-6.5z"/></svg>';
+	const STOP = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 22 22"><path d="M6 6h10v10H6z"/></svg>';
+
+	// "4.8¢", "0.35¢" or "$1.20".
+	function cents(dollars) {
+		const amount = dollars * 100;
+		if (amount >= 100) {
+			return "$" + dollars.toFixed(2);
+		}
+		if (amount >= 10) {
+			return Math.round(amount) + "¢";
+		}
+		return amount >= 0.001 ? Number(amount.toPrecision(2)) + "¢" : "under 0.001¢";
+	}
+
+	function perReply(dollars) {
+		return dollars === 0 ? "Free" : `About ${cents(dollars)} a reply`;
+	}
+
+	// OpenRouter gives prices per token or character, which read better per million.
+	function perMillion(price) {
+		const amount = Math.round(price * 1e12) / 1e6;
+		return "$" + (amount >= 1 ? (Number.isInteger(amount) ? String(amount) : amount.toFixed(2)) : amount.toPrecision(2));
+	}
+
+	// The average length of the replies in the chats, counting only what's read aloud, or null before there are any.
+	function averageReply() {
+		const lengths = load().flatMap(({ messages }) => messages)
+			.filter(({ role, text }) => role === "assistant" && text)
+			.map(({ text }) => speechParts(text).join(" ").length);
+		return lengths.length ? Math.round(lengths.reduce((sum, length) => sum + length, 0) / lengths.length) || null : null;
+	}
+
+	// What replies with this model really cost, from OpenRouter's answers: the average of the last ones.
+	function paidReplies(id) {
+		const costs = load().filter((chat) => chat.model === id)
+			.flatMap(({ messages }) => messages.filter(({ role, cost }) => role === "assistant" && Number.isFinite(cost)))
+			.sort((a, b) => b.time - a.time).slice(0, PAID_REPLIES).map(({ cost }) => cost);
+		return costs.length ? { average: costs.reduce((sum, cost) => sum + cost, 0) / costs.length, count: costs.length } : null;
+	}
+
+	// How many tokens a reply and its chat usually take. Replies with counts from OpenRouter come first. Older
+	// replies are counted from their text, at about 4 characters a token, which leaves out thinking.
+	function usualTokens() {
+		const counted = [];
+		const guessed = [];
+		for (const { prompt, messages } of load()) {
+			let before = (prompt ?? "").length;
+			for (const { role, text, tokens } of messages) {
+				if (role === "assistant") {
+					(tokens ? counted : guessed).push(tokens ?? [before / 4, (text ?? "").length / 4]);
+				}
+				before += (text ?? "").length;
+			}
+		}
+		const use = (counted.length ? counted : guessed).slice(-PAID_REPLIES);
+		if (!use.length) {
+			return { input: CHAT_TOKENS, output: REPLY_TOKENS, from: "sample" };
+		}
+		const average = (i) => Math.round(use.reduce((sum, pair) => sum + pair[i], 0) / use.length);
+		return { input: average(0), output: average(1), from: counted.length ? "counted" : "text" };
+	}
+
+	// What a reply with this model costs in dollars, or null without a price.
+	function chatDollars(id) {
+		const paid = paidReplies(id);
+		if (paid) {
+			return paid.average;
+		}
+		const pricing = allModels?.find((model) => model.id === id)?.pricing;
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!pricing || !(input >= 0 && output >= 0)) {
+			return null;
+		}
+		const usual = usualTokens();
+		return usual.input * input + usual.output * output;
+	}
+
+	// The model's maker: from OpenRouter's name, like "Anthropic: Claude Sonnet 5.6", or else from the id.
+	function companyOf(id) {
+		const full = allModels?.find((model) => model.id === id)?.fullName ?? "";
+		if (full.includes(": ")) {
+			return full.split(": ")[0].trim();
+		}
+		const start = id.split("/")[0];
+		return COMPANIES[start] ?? (start ? start[0].toUpperCase() + start.slice(1) : "Other");
+	}
+
+	// What a chat model costs: a line with the cost of a reply and one with OpenRouter's prices.
+	function chatCost(id) {
+		if (!allModels) {
+			return [get("modelsFailed").hidden ? "Loading the price…" : "The price didn't load.", ""];
+		}
+		const pricing = allModels.find((model) => model.id === id)?.pricing;
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!pricing || Number.isNaN(input) || Number.isNaN(output)) {
+			return ["OpenRouter gives no price for this model.", ""];
+		}
+		if (input < 0 || output < 0) {
+			return ["The price changes with each request.", ""];
+		}
+		return [perReply(chatDollars(id)), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
+	}
+
+	// The line under the model on the new chat screen.
+	function showCostLine() {
+		const [cost, rate] = chatCost(get("model").value);
+		get("costLine").firstChild.textContent = rate ? `${cost} · ${rate.replace(" · ", ", ")} ·` : cost;
+	}
+
+	function showModelPage() {
+		const model = loadModels().find(({ id }) => id === detailsOf);
+		if (screen !== "modelPage" || !model) {
+			return;
+		}
+		const found = allModels?.find(({ id }) => id === model.id);
+		get("modelId").textContent = model.id;
+		get("modelCost").textContent = chatCost(model.id)[0];
+		const paid = paidReplies(model.id);
+		const usual = usualTokens();
+		const size = `a reply of ${usual.output.toLocaleString("en-US")} tokens in a chat of ${usual.input.toLocaleString("en-US")} tokens`;
+		get("modelBasis").textContent = (paid ? `What OpenRouter charged for your last ${paid.count === 1 ? "reply" : paid.count + " replies"} with this model.`
+			: usual.from === "sample" ? `An estimate for ${size}, until you have replies.`
+			: usual.from === "counted" ? `An estimate for ${size}, the average of your replies, until you have replies with this model.`
+			: `An estimate for ${size}, worked out from the text of your chats without thinking, until new replies show what OpenRouter charges.`)
+			+ " Longer chats cost more, because the whole chat is sent with each message.";
+		const facts = [];
+		const pricing = found?.pricing;
+		if (pricing && Number(pricing.prompt) >= 0 && Number(pricing.completion) >= 0) {
+			facts.push(["Reading the chat", perMillion(Number(pricing.prompt)) + " per million tokens"]);
+			facts.push(["Writing the reply", perMillion(Number(pricing.completion)) + " per million tokens"]);
+			if (model.efforts) {
+				const thinking = Number(pricing.internal_reasoning);
+				facts.push(["Thinking", thinking > 0 ? perMillion(thinking) + " per million tokens" : "Paid like the reply"]);
+			}
+		}
+		if (found?.context) {
+			facts.push(["Longest chat", found.context.toLocaleString("en-US") + " tokens"]);
+		}
+		get("modelFacts").replaceChildren(...facts.map(([name, value]) => {
+			const row = element("div", "", "");
+			row.append(element("dt", "", name), element("dd", "", value));
+			return row;
+		}));
+		get("modelDefault").hidden = loadDefault().id === model.id;
+		get("modelRemove").disabled = loadModels().length === 1;
+	}
+
+	function loadSpeaker() {
+		const saved = JSON.parse(localStorage.getItem(SAVED_SPEAKER) ?? "null");
+		return saved?.model ? saved : FIRST_SPEAKER;
+	}
+
+	function saveSpeaker(speaker) {
+		try {
+			localStorage.setItem(SAVED_SPEAKER, JSON.stringify(speaker));
+		} catch {
+			get("speechProblem").textContent = "This browser has no room left to save the voice. Delete a chat and try again.";
+			get("speechProblem").hidden = false;
+		}
+	}
+
+	// A voice model costs by the character, by the token of text and sound, or some other way. order sorts them.
+	function priceOf(pricing) {
+		const input = Number(pricing?.prompt);
+		const output = Number(pricing?.completion);
+		if (!(input >= 0 && output >= 0)) {
+			return { order: Infinity };
+		}
+		if (output === 0) {
+			return { perCharacter: input, order: input };
+		}
+		return output < 0.001 ? { input, output, order: 1e6 } : { order: 2e6 };
+	}
+
+	// What the voice list says a model takes. It comes as a list of kinds or as an object.
+	function speechOptions(model) {
+		const kinds = model?.output_modalities;
+		return (Array.isArray(kinds) ? kinds.find((kind) => kind?.type === "speech") : kinds?.speech)?.supported_parameters;
+	}
+
+	async function loadSpeakers() {
+		if (Array.isArray(speakers)) {
+			fillVoices(speakers.find(({ id }) => id === loadSpeaker().model));
+			return;
+		}
+		speakers = null;
+		showSettings();
+		try {
+			const [priced, voiced, listening] = await Promise.all([SPEECH_MODELS, SPEECH_VOICES, LISTENING_MODELS]
+				.map(async (url) => (await (await fetch(url)).json()).data ?? []));
+			listenerPrice = Number(listening.find(({ id }) => id === LISTENER)?.pricing?.prompt) || null;
+			const voicesOf = new Map(voiced.map((model) => [model.id, model]));
+			speakers = priced.map(({ id, name, pricing }) => {
+				const options = speechOptions(voicesOf.get(id) ?? voicesOf.get(id.replace(/:free$/, "")));
+				const formats = options?.response_format?.values;
+				return {
+					id,
+					// Without the company, as on the Models screen.
+					name: String(name ?? id).replace(/^[^:]+: /, "").trim(),
+					price: priceOf(pricing),
+					voices: options?.voice?.values ?? [],
+					format: formats ? PLAYABLE.find((format) => formats.includes(format)) : "mp3",
+				};
+			}).filter(({ format }) => format).sort((a, b) => a.price.order - b.price.order || a.name.localeCompare(b.name));
+		} catch {
+			speakers = { error: true };
+		}
+		showSettings();
+		if (Array.isArray(speakers)) {
+			fillVoices(speakers.find(({ id }) => id === loadSpeaker().model));
+		}
+	}
+
+	// Asks OpenRouter for one model's voices when the list didn't have them.
+	async function fillVoices(speaker) {
+		if (!speaker || speaker.voices.length || speaker.asked) {
+			return;
+		}
+		speaker.asked = true;
+		try {
+			const answer = await (await fetch(SPEECH_VOICES + "/" + speaker.id.replace(/:free$/, ""))).json();
+			const voices = speechOptions(Array.isArray(answer.data) ? answer.data[0] : answer.data ?? answer)?.voice?.values ?? [];
+			if (voices.length) {
+				speaker.voices = voices;
+				const picked = loadSpeaker();
+				if (picked.model === speaker.id && !voices.includes(picked.voice)) {
+					saveSpeaker({ ...picked, voice: voices.includes(FIRST_SPEAKER.voice) ? FIRST_SPEAKER.voice : voices[0] });
+				}
+			}
+		} catch {
+			// The model then reads with its own voice.
+		}
+		showSettings();
+	}
+
+	function speakerCost(speaker, length) {
+		if (!speaker?.price) {
+			return "";
+		}
+		return speaker.price.perCharacter === undefined ? "No estimate per reply" : perReply(speaker.price.perCharacter * length);
+	}
+
+	function speakerRate(speaker) {
+		const price = speaker?.price;
+		if (!price) {
+			return "";
+		}
+		if (price.perCharacter === 0) {
+			return "No charge";
+		}
+		if (price.perCharacter !== undefined) {
+			return perMillion(price.perCharacter) + " per million characters";
+		}
+		return price.input !== undefined ? `${perMillion(price.input)} in, ${perMillion(price.output)} out per million tokens` : "Priced another way on OpenRouter";
+	}
+
+	function voiceCount(speaker) {
+		const count = speaker.voices.length;
+		return count ? `${count} voice${count === 1 ? "" : "s"}` : "";
+	}
+
+	// Voice ids like "sarah" get a capital. Others, like "en_paul_neutral", stay as they are.
+	function voiceLabel(voice) {
+		return /^[a-z]+$/.test(voice) ? voice[0].toUpperCase() + voice.slice(1) : voice;
+	}
+
+	function pickSpeaker(speaker) {
+		const old = loadSpeaker();
+		const voice = speaker.voices.includes(old.voice) ? old.voice
+			: speaker.voices.includes(FIRST_SPEAKER.voice) ? FIRST_SPEAKER.voice : speaker.voices[0] ?? null;
+		saveSpeaker({ model: speaker.id, name: speaker.name, voice, format: speaker.format });
+		if (screen === "speakers") {
+			goTo("settings");
+		} else {
+			show();
+		}
+		fillVoices(speaker);
+	}
+
+	function speakerItem(speaker, picked, length) {
+		const item = element("li", "", "");
+		const choice = button("choice", "", () => pickSpeaker(speaker));
+		const mine = speaker.id === picked.model;
+		choice.setAttribute("aria-pressed", String(mine));
+		const words = element("span", "", "");
+		words.append(element("span", "name", speaker.name), element("span", "cost", speakerCost(speaker, length)),
+			element("small", "", [speakerRate(speaker), voiceCount(speaker)].filter(Boolean).join(" · ")));
+		choice.append(words);
+		choice.insertAdjacentHTML("beforeend", mine ? CHECK : '<span class="check"></span>');
+		item.append(choice);
+		return item;
+	}
+
+	function voiceItem(voice, picked) {
+		const item = element("li", "voiceRow", "");
+		const choice = button("choice", "", () => {
+			saveSpeaker({ ...loadSpeaker(), voice });
+			show();
+		});
+		const mine = voice === picked.voice;
+		choice.setAttribute("aria-pressed", String(mine));
+		choice.append(element("span", "", voiceLabel(voice)));
+		choice.insertAdjacentHTML("beforeend", mine ? CHECK : '<span class="check"></span>');
+		const hear = button("hear", "", () => playSample({ ...loadSpeaker(), voice }, voice));
+		hear.dataset.voice = voice;
+		item.append(choice, hear);
+		return item;
+	}
+
+	function showSettings() {
+		if (!["settings", "speakers", "voices"].includes(screen)) {
+			return;
+		}
+		const picked = loadSpeaker();
+		const list = Array.isArray(speakers) ? speakers : [];
+		const mine = list.find(({ id }) => id === picked.model);
+		const name = mine?.name ?? picked.name ?? picked.model;
+		const average = averageReply();
+		const length = average ?? USUAL_REPLY;
+		for (const id of ["speechProblem", "speakersProblem", "voicesProblem"]) {
+			if (speakers?.error) {
+				get(id).textContent = "OpenRouter's voice models didn't load. Open Settings again to try again.";
+			}
+			get(id).hidden = !speakers?.error;
+		}
+		get("speakerName").textContent = name;
+		get("speakerCost").textContent = mine ? speakerCost(mine, length) : speakers ? "" : "Loading the price…";
+		get("speakerRate").textContent = speakerRate(mine);
+		const voices = mine?.voices.length ? mine.voices : picked.voice ? [picked.voice] : [];
+		get("voiceName").textContent = picked.voice ? voiceLabel(picked.voice) : "The model's own voice";
+		get("voiceCount").textContent = voices.length > 1 ? `One of ${voices.length} voices for ${name}` : `${name} has no other voices`;
+		get("openVoices").disabled = voices.length < 2;
+
+		const shown = allSpeakers ? list : list.filter((speaker, i) => i < FIRST_SPEAKERS || speaker.id === picked.model);
+		for (const [listId, moreId] of [["speakersWide", "allWide"], ["speakerList", "allPhone"]]) {
+			get(listId).replaceChildren(...(speakers ? shown.map((speaker) => speakerItem(speaker, picked, length))
+				: [element("li", "note", "Loading OpenRouter's voice models…")]));
+			get(moreId).hidden = allSpeakers || list.length <= shown.length;
+			get(moreId).textContent = `Show all ${list.length} voice models`;
+		}
+
+		get("voicePick").replaceChildren(...(voices.length ? voices.map((voice) => new Option(voiceLabel(voice), voice)) : [new Option("The model's own voice", "")]));
+		get("voicePick").value = picked.voice ?? "";
+		get("voicePick").disabled = voices.length < 2;
+		const sample = mine?.price?.perCharacter ? cents(mine.price.perCharacter * SAMPLE.length) : "";
+		get("voicesWideNote").textContent = voices.length > 1 ? `${voices.length} voices for ${name}, all at the same price.` : "";
+		get("voicesNote").textContent = `Voices for ${name}.` + (sample ? ` Each sample costs about ${sample}.` : "");
+		get("voiceList").replaceChildren(...voices.map((voice) => voiceItem(voice, picked)));
+		get("sampleCost").textContent = sample ? `About ${sample} each time` : "";
+		showSampling();
+
+		get("listenerCost").textContent = listenerPrice ? `About ${cents(listenerPrice * 60)} a minute of speech` : speakers ? "" : "Loading the price…";
+		get("listenerRate").textContent = listenerPrice ? `$${Number(listenerPrice.toPrecision(2))} a second` : "";
+		get("basis").textContent = average ? `Estimates use your average reply of ${length.toLocaleString("en-US")} characters, from your chats.`
+			: `Estimates use a reply of ${USUAL_REPLY.toLocaleString("en-US")} characters until your chats have replies.`;
+	}
+
+	// The play buttons show a stop sign while their sample plays.
+	function showSampling() {
+		get("sample").innerHTML = sampling === "" ? STOP + "Stop" : PLAY + "Play a sample";
+		for (const hear of document.querySelectorAll(".hear")) {
+			const playing = hear.dataset.voice === sampling;
+			hear.innerHTML = playing ? STOP : PLAY;
+			hear.setAttribute("aria-label", (playing ? "Stop " : "Hear ") + voiceLabel(hear.dataset.voice));
+		}
+	}
+
+	function playSample(speaker, key) {
+		if (sampling === key) {
+			stopVoice();
+			return;
+		}
+		startVoice(async (signal) => {
+			sampling = key;
+			showSampling();
+			await speak(SAMPLE, signal, speaker);
+		}, get(screen === "voices" ? "voicesProblem" : "speechProblem"));
+	}
+
+	// The chat's settings under the header, once the box at the top of the chat is scrolled past.
+	function showPinned() {
+		const chat = screen === "chat" && current ? load().find(({ id }) => id === current) : null;
+		get("pinned").hidden = !chat || !aboutGone;
+		if (!chat) {
+			return;
+		}
+		const folded = localStorage.getItem(SAVED_FOLDED) === "1";
+		get("pinOpen").hidden = folded;
+		get("pinFolded").hidden = !folded;
+		get("pinModel").textContent = modelName(chat) + effortText(chat.effort);
+		get("pinPrompt").textContent = chat.prompt || "No system prompt";
+		if (document.activeElement !== get("pinTokens") && document.activeElement !== get("chatTokens")) {
+			get("pinTokens").value = chat.maxTokens ?? "";
+		}
+		showPinLine();
+	}
+
+	function showPinLine() {
+		const chat = load().find(({ id }) => id === current);
+		if (!chat) {
+			return;
+		}
+		const tokens = get("pinTokens").valueAsNumber;
+		get("pinLine").replaceChildren(element("b", "", modelName(chat)),
+			effortText(chat.effort).replace(/^, /, " · ") + " · " + (tokens ? `Max ${tokens.toLocaleString("en-US")} tokens` : "No max tokens"));
+	}
+
+	function fold(folded) {
+		localStorage.setItem(SAVED_FOLDED, folded ? "1" : "0");
+		showPinned();
+		get(folded ? "unfold" : "fold").focus();
+	}
+
+	new IntersectionObserver(([entry]) => {
+		aboutGone = !entry.isIntersecting && entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0);
+		showPinned();
+	}, { root: get("scroller") }).observe(get("about"));
+
+	get("fold").addEventListener("click", () => fold(true));
+	get("unfold").addEventListener("click", () => fold(false));
+	get("openSettings").addEventListener("click", () => {
+		allSpeakers = false;
+		goTo("settings");
+		loadSpeakers();
+	});
+	get("openSpeakers").addEventListener("click", () => goTo("speakers"));
+	get("openVoices").addEventListener("click", () => goTo("voices"));
+	get("allWide").addEventListener("click", () => {
+		allSpeakers = true;
+		showSettings();
+	});
+	get("allPhone").addEventListener("click", () => {
+		allSpeakers = true;
+		showSettings();
+	});
+	get("voicePick").addEventListener("change", () => {
+		saveSpeaker({ ...loadSpeaker(), voice: get("voicePick").value || null });
+		show();
+	});
+	get("sample").addEventListener("click", () => playSample(loadSpeaker(), ""));
+	get("back2").addEventListener("click", () => goTo(get("back2").dataset.to));
+	get("openDetails").addEventListener("click", () => {
+		detailsOf = get("model").value;
+		goTo("modelPage");
+		loadAllModels();
+	});
+	get("modelDefault").addEventListener("click", () => {
+		const model = loadModels().find(({ id }) => id === detailsOf);
+		if (!model) {
+			return;
+		}
+		try {
+			localStorage.setItem(SAVED_DEFAULT, JSON.stringify({ id: model.id, effort: model.efforts?.start ?? "" }));
+		} catch {
+			return;
+		}
+		show();
+	});
+	get("modelRemove").addEventListener("click", () => {
+		const id = detailsOf;
+		goTo("models");
+		saveModels(loadModels().filter((model) => model.id !== id));
+	});
+	get("model").addEventListener("change", showCostLine);
+	for (const choice of document.querySelectorAll("#sorter button")) {
+		choice.addEventListener("click", () => {
+			localStorage.setItem(SAVED_SORT, choice.dataset.sort);
+			showModels();
+		});
+	}
 	get("model").addEventListener("change", showEfforts);
 	get("effort").addEventListener("change", showMakeDefault);
 	get("makeDefault").addEventListener("click", () => {
@@ -1666,6 +2361,15 @@
 		}
 	});
 	get("chatTokens").addEventListener("input", () => {
+		get("pinTokens").value = get("chatTokens").value;
+		saveChatTokens();
+	});
+	get("pinTokens").addEventListener("input", () => {
+		get("chatTokens").value = get("pinTokens").value;
+		saveChatTokens();
+	});
+	function saveChatTokens() {
+		showPinLine();
 		if (!checkTokens()) {
 			return;
 		}
@@ -1675,7 +2379,7 @@
 			chat.maxTokens = get("chatTokens").valueAsNumber || null;
 			save(chats);
 		}
-	});
+	}
 	get("message").addEventListener("input", fitMessage);
 	get("message").addEventListener("keydown", (event) => {
 		// On a phone, Enter starts a new line and the button sends.
@@ -1726,5 +2430,6 @@
 
 	open(null);
 	loadUsage();
+	loadAllModels();
 </script>
 </html>
