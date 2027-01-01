@@ -313,7 +313,7 @@
 			<div style="display: flex; flex-direction: column; gap: 4px">
 				<p id="modelId" class="note" style="overflow-wrap: anywhere"></p>
 				<p id="modelCost"></p>
-				<p class="note">For a reply of 800 tokens in a chat of 2,000 tokens. Longer chats cost more, because the whole chat is sent with each message.</p>
+				<p id="modelBasis" class="note"></p>
 			</div>
 			<dl id="modelFacts"></dl>
 			<p class="note">Prices from OpenRouter. Some providers charge more for the same model.</p>
@@ -433,9 +433,11 @@
 	const SAMPLE = "Hi, this is how I sound when I read Müllbot's replies aloud.";
 	// Cost estimates use the average reply in the chats, or this many characters before there are replies.
 	const USUAL_REPLY = 1200;
-	// A chat model's cost per reply is worked out for a reply of this many tokens in a chat of that many.
+	// Before there are replies to go by, a chat model's cost is worked out for a reply of this many tokens in a chat of that many.
 	const REPLY_TOKENS = 800;
 	const CHAT_TOKENS = 2000;
+	// How many of the newest replies the averages use.
+	const PAID_REPLIES = 20;
 	// How many voice models show before "Show all".
 	const FIRST_SPEAKERS = 8;
 	// These are in seconds. In a conversation, the message is sent after this much silence.
@@ -476,7 +478,8 @@
 
 	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, messages }. maxTokens is null
 	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. A message is
-	// { role, text, time, cut, commits }. cut is true when the reply reached the maximum. commits is on the
+	// { role, text, time, cut, commits, cost, tokens }. cut is true when the reply reached the maximum. cost and tokens
+	// are what OpenRouter charged for a reply, on replies from after costs were saved. commits is on the
 	// user's message that led to them, and a commit is { path, url, message }.
 	// The newest chat is first.
 	let screen = "chat";  // or "usage", "models", "modelPage", "prompts", "edit", "settings", "speakers" or "voices". The new chat screen is "chat" too
@@ -555,13 +558,16 @@
 	}
 
 	// Returns false when the chat has been deleted.
-	function addMessage(id, role, text, cut) {
+	function addMessage(id, role, text, cut, spent) {
 		const chats = load();
 		const chat = chats.find((chat) => chat.id === id);
 		if (!chat) {
 			return false;
 		}
-		chat.messages.push({ role, text, time: Date.now(), cut });
+		// cost is in dollars and tokens is [in, out], when OpenRouter said what the reply cost.
+		const paid = Number.isFinite(spent?.cost) ? { cost: spent.cost } : {};
+		const counted = Number.isFinite(spent?.input) && Number.isFinite(spent?.output) ? { tokens: [spent.input, spent.output] } : {};
+		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted });
 		save(chats);
 		return true;
 	}
@@ -1118,14 +1124,14 @@
 				// Without room for it, the next new chat starts on the number from before.
 			}
 		}
-		const { text, cut, error } = await request(chat);
+		const { text, cut, error, spent } = await request(chat);
 		waiting.delete(id);
 		delete steps[id];
 		if (error) {
 			errors[id] = error;
 		} else {
 			try {
-				addMessage(id, "assistant", text, cut);
+				addMessage(id, "assistant", text, cut, spent);
 			} catch {
 				errors[id] = "The reply came, but this browser has no room left to save it. Delete a chat and try again.";
 			}
@@ -1139,17 +1145,22 @@
 	// Asks the model, and again after each time it used tools, until it replies with text.
 	async function request(chat) {
 		const work = [];   // the model's tool calls and their results, which aren't saved
+		// What all the requests for this reply cost, as OpenRouter counts it. Stays unknown if one didn't say.
+		let spent = { cost: 0, input: 0, output: 0 };
 		for (let i = 0; i < MOST_REQUESTS; i++) {
-			const { message, cut, error } = await askModel(chat, work);
+			const { message, cut, error, spent: more } = await askModel(chat, work);
 			if (error) {
 				return { error };
+			}
+			for (const part of ["cost", "input", "output"]) {
+				spent[part] += more[part];
 			}
 			const calls = chat.canEdit ? message.tool_calls ?? [] : [];
 			if (cut && (calls.length || (chat.canEdit && !message.content))) {
 				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
 			}
 			if (!calls.length) {
-				return message.content ? { text: message.content, cut }
+				return message.content ? { text: message.content, cut, spent }
 					: { error: cut ? "The model used the whole reply length on thinking." : "The model sent back no text (status 200)." };
 			}
 			// Some models need their reasoning back to go on after a tool.
@@ -1195,7 +1206,10 @@
 			}
 			const choice = body.choices?.[0];
 			if (reply.ok && choice?.message) {
-				return { message: choice.message, cut: choice.finish_reason === "length" || undefined };
+				// OpenRouter says in each answer what it charged and how many tokens went in and out.
+				const { cost, prompt_tokens, completion_tokens } = body.usage ?? {};
+				const spent = { cost: Number(cost), input: Number(prompt_tokens), output: Number(completion_tokens) };
+				return { message: choice.message, cut: choice.finish_reason === "length" || undefined, spent };
 			}
 			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
 		} catch {
@@ -1775,6 +1789,36 @@
 		return lengths.length ? Math.round(lengths.reduce((sum, length) => sum + length, 0) / lengths.length) || null : null;
 	}
 
+	// What replies with this model really cost, from OpenRouter's answers: the average of the last ones.
+	function paidReplies(id) {
+		const costs = load().filter((chat) => chat.model === id)
+			.flatMap(({ messages }) => messages.filter(({ role, cost }) => role === "assistant" && Number.isFinite(cost)))
+			.sort((a, b) => b.time - a.time).slice(0, PAID_REPLIES).map(({ cost }) => cost);
+		return costs.length ? { average: costs.reduce((sum, cost) => sum + cost, 0) / costs.length, count: costs.length } : null;
+	}
+
+	// How many tokens a reply and its chat usually take. Replies with counts from OpenRouter come first. Older
+	// replies are counted from their text, at about 4 characters a token, which leaves out thinking.
+	function usualTokens() {
+		const counted = [];
+		const guessed = [];
+		for (const { prompt, messages } of load()) {
+			let before = (prompt ?? "").length;
+			for (const { role, text, tokens } of messages) {
+				if (role === "assistant") {
+					(tokens ? counted : guessed).push(tokens ?? [before / 4, (text ?? "").length / 4]);
+				}
+				before += (text ?? "").length;
+			}
+		}
+		const use = (counted.length ? counted : guessed).slice(-PAID_REPLIES);
+		if (!use.length) {
+			return { input: CHAT_TOKENS, output: REPLY_TOKENS, from: "sample" };
+		}
+		const average = (i) => Math.round(use.reduce((sum, pair) => sum + pair[i], 0) / use.length);
+		return { input: average(0), output: average(1), from: counted.length ? "counted" : "text" };
+	}
+
 	// What a chat model costs: a line with the cost of a reply and one with OpenRouter's prices.
 	function chatCost(id) {
 		if (!allModels) {
@@ -1789,7 +1833,9 @@
 		if (input < 0 || output < 0) {
 			return ["The price changes with each request.", ""];
 		}
-		return [perReply(CHAT_TOKENS * input + REPLY_TOKENS * output), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
+		const paid = paidReplies(id);
+		const { input: tokensIn, output: tokensOut } = usualTokens();
+		return [perReply(paid ? paid.average : tokensIn * input + tokensOut * output), `${perMillion(input)} in · ${perMillion(output)} out per million tokens`];
 	}
 
 	// The line under the model on the new chat screen.
@@ -1806,6 +1852,14 @@
 		const found = allModels?.find(({ id }) => id === model.id);
 		get("modelId").textContent = model.id;
 		get("modelCost").textContent = chatCost(model.id)[0];
+		const paid = paidReplies(model.id);
+		const usual = usualTokens();
+		const size = `a reply of ${usual.output.toLocaleString("en-US")} tokens in a chat of ${usual.input.toLocaleString("en-US")} tokens`;
+		get("modelBasis").textContent = (paid ? `What OpenRouter charged for your last ${paid.count === 1 ? "reply" : paid.count + " replies"} with this model.`
+			: usual.from === "sample" ? `An estimate for ${size}, until you have replies.`
+			: usual.from === "counted" ? `An estimate for ${size}, the average of your replies, until you have replies with this model.`
+			: `An estimate for ${size}, worked out from the text of your chats without thinking, until new replies show what OpenRouter charges.`)
+			+ " Longer chats cost more, because the whole chat is sent with each message.";
 		const facts = [];
 		const pricing = found?.pricing;
 		if (pricing && Number(pricing.prompt) >= 0 && Number(pricing.completion) >= 0) {
