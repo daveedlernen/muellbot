@@ -102,7 +102,13 @@
 	#form { display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 16px; border: 1px solid #3a3a3a; border-radius: 28px; background: #1f1f1f; }
 	#form:focus-within { border-color: #8a8a8a; }
 	#message { flex: 1; height: 44px; max-height: 164px; padding: 10px 0; border: 0; outline: 0; resize: none; background: transparent; }
-	#send { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #ededed; color: #141414; }
+	#form button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+	#form #send, #form #talk { background: #ededed; color: #141414; }
+	#voice { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 16px; border: 1px solid #3a3a3a; border-radius: 28px; background: #1f1f1f; }
+	#voice p { flex: 1; margin: 0; padding: 10px 0; overflow-wrap: anywhere; }
+	#voice button { flex: none; border-radius: 22px; }
+	#level { flex: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; background: #ededed; }
+	.read { align-self: flex-start; height: 44px; margin: -20px 0 -12px -12px; padding: 0 12px; font-size: 14px; color: #b8b8b8; }
 	#login { text-align: center; padding: 12px; }
 
 	dialog { width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid #484848; border-radius: 14px; background: #242424; color: inherit; }
@@ -187,8 +193,16 @@
 		<div id="problem" role="alert" hidden></div>
 		<form id="form">
 			<textarea id="message" rows="1" aria-label="Message" placeholder="Message Müllbot"></textarea>
+			<button id="dictate" type="button" aria-label="Dictate"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5v3"/></svg></button>
+			<button id="talk" type="button" aria-label="Start a conversation"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 8.5v3M6.5 5.5v9M10 3v14M13.5 5.5v9M17 8.5v3"/></svg></button>
 			<button id="send" aria-label="Send"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
 		</form>
+		<div id="voice" hidden>
+			<span id="level" aria-hidden="true"></span>
+			<p><span id="voiceText" role="status"></span> <span id="voiceTime"></span></p>
+			<button id="voiceStop" class="plain"></button>
+			<button id="voiceNext" class="main"></button>
+		</div>
 		<div id="login"><a>Log in</a> to chat.</div>
 	</footer>
 </div>
@@ -242,6 +256,35 @@
 			message: "The commit message: one short line that says what changed",
 		}),
 	];
+	// Both are on OpenRouter. This one turns speech into text.
+	const LISTENER = "mistralai/voxtral-mini-transcribe-3-1";
+	// This one reads aloud, as MP3. OpenRouter lists the voices under /api/v1/audio/speech/models.
+	const SPEAKER = { model: "elevenlabs/eleven-v4-turbo", voice: "sarah", response_format: "mp3" };
+	// These are in seconds. In a conversation, the message is sent after this much silence.
+	const PAUSE = 1.5;
+	// Anything shorter is a noise and not speech.
+	const SHORTEST_SPEECH = 0.2;
+	// What's kept from before the first word, so its start isn't cut off.
+	const BEFORE_SPEECH = 0.5;
+	// OpenRouter takes files up to 25 MB, which is about 13 minutes.
+	const LONGEST_RECORDING = 600;
+	// Runs next to the page and hands it the microphone's sound in blocks.
+	const RECORDER = `registerProcessor("recorder", class extends AudioWorkletProcessor {
+		block = new Float32Array(2048);
+		filled = 0;
+		process([[samples]]) {
+			if (samples) {
+				this.block.set(samples, this.filled);
+				this.filled += samples.length;
+				if (this.filled === this.block.length) {
+					this.port.postMessage(this.block);
+					this.filled = 0;
+				}
+			}
+			return true;
+		}
+	})`;
+	const RECORDER_URL = URL.createObjectURL(new Blob([RECORDER], { type: "text/javascript" }));
 	const DOTS = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="4" r="1.75"/><circle cx="10" cy="10" r="1.75"/><circle cx="10" cy="16" r="1.75"/></svg>';
 
 	const get = (id) => document.getElementById(id);
@@ -270,6 +313,10 @@
 	let allModels = null;        // every model on OpenRouter that replies with text, once it has loaded
 	let editing = null;          // the id of the prompt in the form, or null for a new one
 	let cameFrom = "prompts";    // the screen that the form goes back to
+	let voice = null;            // stops the dictation, the conversation or the reading that's going on
+	let voiceNext = null;        // what the right button of the voice bar does
+	let reading = null;          // the time of the message that's being read aloud
+	let sound = null;            // the AudioContext, which browsers only start after a click
 
 	// Always read from the browser, because another tab can change the chats too.
 	function load() {
@@ -472,10 +519,8 @@
 		showModels();
 		showPrompts();
 		showSaved();
-		get("send").disabled = waiting.has(current);
-		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
-		get("form").hidden = !loggedIn;
-		get("login").hidden = loggedIn;
+		get("send").disabled = get("talk").disabled = waiting.has(current);
+		showForm();
 		if (screen !== "chat" || !chat) {
 			return;
 		}
@@ -486,12 +531,14 @@
 			field.dataset.chat = chat.id;
 			field.value = chat.maxTokens ?? "";
 		}
-		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, cut, commits }, i, messages) => [
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits }, i, messages) => [
 			element("p", "message " + role, text),
 			...(commits ?? []).map(({ path, url }) => link("commit", `Edited ${path}. `, "See the commit", url)),
 			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
 			...(role === "assistant" && messages[i - 1]?.commits ? [link("commit", "", "Open the edited page", EDITED_PAGE)] : []),
+			...(role === "assistant" ? [readButton(text, time)] : []),
 		]));
+		showReading();
 		get("waiting").hidden = !waiting.has(chat.id);
 		get("waiting").textContent = steps[chat.id] ?? "Waiting for the reply…";
 		// Also when the page was closed before the reply came.
@@ -643,6 +690,7 @@
 	}
 
 	function goTo(name) {
+		stopVoice();
 		screen = name;
 		menu = null;
 		closeSidebar();
@@ -742,6 +790,7 @@
 	}
 
 	function open(id) {
+		stopVoice();
 		screen = "chat";
 		current = id;
 		menu = null;
@@ -766,6 +815,36 @@
 		get("problem").textContent = fine ? "" : "Max tokens has to be a whole number of 1 or more, or empty.";
 		get("problem").hidden = fine;
 		return fine;
+	}
+
+	// Adds the user's message to the open chat, or to a new one. Returns false when that didn't work.
+	function send(text) {
+		if (waiting.has(current) || !checkTokens()) {
+			return false;
+		}
+		try {
+			if (!current || !addMessage(current, "user", text)) {
+				const id = crypto.randomUUID();
+				save([{
+					id,
+					title: text.replace(/\s+/g, " "),
+					model: get("model").value,
+					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
+					effort: get("effort").value || undefined,
+					prompt: get("prompt").value.trim(),
+					maxTokens: get("tokens").valueAsNumber || null,
+					canEdit: get("canEdit").checked || undefined,
+					messages: [{ role: "user", text, time: Date.now() }],
+				}, ...load()]);
+				current = id;
+			}
+		} catch {
+			get("problem").textContent = "This browser has no room left to save the message. Delete a chat and try again.";
+			get("problem").hidden = false;
+			return false;
+		}
+		get("problem").hidden = true;
+		return true;
 	}
 
 	async function ask(id) {
@@ -1042,6 +1121,362 @@
 		const box = get("message");
 		box.style.height = "";
 		box.style.height = Math.max(44, box.scrollHeight) + "px";
+		showForm();
+	}
+
+	// The bottom of the chat: the message box, the voice bar or the login.
+	function showForm() {
+		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
+		const bar = Boolean(get("voiceText").textContent);
+		const empty = !get("message").value.trim();
+		get("voice").hidden = !bar;
+		get("form").hidden = bar || !loggedIn;
+		get("login").hidden = bar || loggedIn;
+		get("talk").hidden = !empty;
+		get("send").hidden = empty;
+	}
+
+	// Without a text, the message box comes back. "next" is what the right button does.
+	function showVoice(text, stopText, nextText, next) {
+		get("voiceText").textContent = text;
+		get("voiceTime").textContent = "";
+		get("level").style.transform = "";
+		get("voiceStop").textContent = stopText;
+		get("voiceNext").textContent = nextText;
+		get("voiceNext").hidden = !next;
+		voiceNext = next;
+		showForm();
+	}
+
+	// Runs "work" until it's done or stopVoice is called. It has to start in a click, because
+	// browsers block the sound otherwise.
+	async function startVoice(work) {
+		stopVoice();
+		get("problem").hidden = true;
+		sound ??= new AudioContext();
+		sound.resume();
+		const mine = voice = new AbortController();
+		try {
+			await work(mine.signal);
+		} catch (error) {
+			if (!mine.signal.aborted) {
+				get("problem").textContent = error.message;
+				get("problem").hidden = false;
+			}
+		}
+		if (voice === mine) {
+			stopVoice();
+		}
+	}
+
+	function stopVoice() {
+		voice?.abort();
+		voice = null;
+		reading = null;
+		showVoice("");
+		showReading();
+	}
+
+	// Turns speech into text in the message box.
+	async function dictate(signal) {
+		showVoice("Starting the microphone…", "Cancel");
+		const listen = await openMicrophone(signal);
+		const samples = await listen("Recording", "Cancel", "Done", false);
+		const recording = await wav(samples);
+		// A long recording shouldn't be lost when the request fails.
+		for (;;) {
+			showVoice("Turning it into text…", "Cancel");
+			try {
+				const text = await transcribe(recording, signal);
+				if (!text) {
+					throw new Error("No speech was heard.");
+				}
+				const box = get("message");
+				box.value = [box.value.trimEnd(), text].filter(Boolean).join(" ");
+				showVoice("");
+				fitMessage();
+				// On a phone, this would open the keyboard.
+				if (!matchMedia("(pointer: coarse)").matches) {
+					box.focus();
+				}
+				return;
+			} catch (error) {
+				signal.throwIfAborted();
+				await new Promise((resolve) => showVoice(error.message, "Cancel", "Try again", resolve));
+			}
+		}
+	}
+
+	// Listens, sends, reads the reply aloud and listens again, until it's stopped.
+	async function converse(signal) {
+		showVoice("Starting the microphone…", "End");
+		// A phone that locks itself would end the conversation.
+		navigator.wakeLock?.request("screen").then((lock) => whenStopped(signal, () => lock.release()), () => {});
+		const listen = await openMicrophone(signal);
+		for (;;) {
+			const samples = await listen("Listening…", "End", "Send", true);
+			showVoice("Turning it into text…", "End");
+			const text = await transcribe(await wav(samples), signal);
+			signal.throwIfAborted();
+			if (!text) {
+				continue;
+			}
+			if (!send(text)) {
+				return;
+			}
+			const id = current;
+			showVoice("Waiting for the reply…", "End");
+			await ask(id);
+			signal.throwIfAborted();
+			const reply = load().find((chat) => chat.id === id)?.messages.at(-1);
+			// The chat already shows why there's no reply.
+			if (reply?.role !== "assistant") {
+				return;
+			}
+			const skip = new AbortController();
+			whenStopped(signal, () => skip.abort());
+			showVoice("Speaking…", "End", "Skip", () => skip.abort());
+			try {
+				await speak(reply.text, skip.signal);
+			} catch (error) {
+				signal.throwIfAborted();
+				if (!skip.signal.aborted) {
+					throw error;
+				}
+			}
+		}
+	}
+
+	function readButton(text, time) {
+		const made = button("read", "", () => {
+			if (reading === time) {
+				stopVoice();
+				return;
+			}
+			startVoice(async (signal) => {
+				reading = time;
+				showReading();
+				if (!await speak(text, signal)) {
+					throw new Error("There's nothing to read aloud in this reply.");
+				}
+			});
+		});
+		made.dataset.time = time;
+		return made;
+	}
+
+	function showReading() {
+		for (const button of document.querySelectorAll(".read")) {
+			button.textContent = Number(button.dataset.time) === reading ? "Stop reading" : "Read aloud";
+		}
+	}
+
+	function whenStopped(signal, action) {
+		if (signal.aborted) {
+			action();
+		} else {
+			signal.addEventListener("abort", action, { once: true });
+		}
+	}
+
+	// Returns a function that records until the right button is pressed or, with "untilPause", until
+	// the speaker pauses. The microphone stays on in between, because some browsers ask each time.
+	async function openMicrophone(signal) {
+		let stream;
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+		} catch (error) {
+			throw new Error({
+				NotAllowedError: "This page isn't allowed to use the microphone. Allow it in the browser and try again.",
+				NotFoundError: "There's no microphone.",
+			}[error.name] ?? "The microphone didn't start.");
+		}
+		whenStopped(signal, () => stream.getTracks().forEach((track) => track.stop()));
+		signal.throwIfAborted();
+		// Adding it again after the first time does nothing.
+		await sound.audioWorklet.addModule(RECORDER_URL);
+		signal.throwIfAborted();
+		const source = sound.createMediaStreamSource(stream);
+		const recorder = new AudioWorkletNode(sound, "recorder");
+		// It plays nothing, but some browsers only run what leads to the speakers.
+		source.connect(recorder).connect(sound.destination);
+		whenStopped(signal, () => {
+			source.disconnect();
+			recorder.disconnect();
+		});
+
+		return (text, stopText, nextText, untilPause) => new Promise((resolve, reject) => {
+			const blocks = [];
+			let noise = 0.02;   // how loud it is when nobody speaks
+			let spoken = 0;
+			let quiet = 0;
+			const finish = () => {
+				recorder.port.onmessage = null;
+				resolve(blocks);
+			};
+			whenStopped(signal, () => reject(signal.reason));
+			stream.getTracks()[0].onended = () => reject(new Error("The microphone was turned off."));
+			showVoice(text, stopText, nextText, finish);
+			recorder.port.onmessage = ({ data }) => {
+				blocks.push(data);
+				const seconds = data.length / sound.sampleRate;
+				const level = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
+				get("level").style.transform = `scale(${1 + Math.min(1, level * 8)})`;
+				const length = blocks.length * seconds;
+				if (length >= LONGEST_RECORDING) {
+					finish();
+					return;
+				}
+				if (!untilPause) {
+					get("voiceTime").textContent = `${Math.floor(length / 60)}:${String(Math.floor(length % 60)).padStart(2, "0")}`;
+					return;
+				}
+				// It falls at once and rises slowly, so the gaps between words keep it low.
+				noise = Math.min(level, noise * 1.005);
+				if (level > Math.min(0.05, Math.max(0.01, noise * 3))) {
+					spoken += seconds;
+					quiet = 0;
+				} else {
+					quiet += seconds;
+				}
+				if (spoken < SHORTEST_SPEECH) {
+					if (quiet > BEFORE_SPEECH) {
+						spoken = 0;
+						blocks.splice(0, blocks.length - Math.ceil(BEFORE_SPEECH / seconds));
+					}
+				} else if (quiet > PAUSE) {
+					finish();
+				}
+			};
+		});
+	}
+
+	// Makes a WAV file, which every model takes. 16,000 samples a second are enough for speech.
+	async function wav(blocks) {
+		const rate = 16000;
+		const length = blocks.reduce((sum, block) => sum + block.length, 0);
+		if (!length) {
+			throw new Error("The recording is empty.");
+		}
+		const all = new AudioBuffer({ length, sampleRate: sound.sampleRate });
+		let position = 0;
+		for (const block of blocks) {
+			all.copyToChannel(block, 0, position);
+			position += block.length;
+		}
+		const converter = new OfflineAudioContext(1, Math.ceil(all.duration * rate), rate);
+		const source = converter.createBufferSource();
+		source.buffer = all;
+		source.connect(converter.destination);
+		source.start();
+		const samples = (await converter.startRendering()).getChannelData(0);
+		const file = new DataView(new ArrayBuffer(44 + 2 * samples.length));
+		// "RIFF", size, "WAVE", "fmt ", its size, plain samples in 1 channel, rate, bytes a second,
+		// 2 bytes a sample of 16 bits, "data", size. The names are in reading order.
+		file.setUint32(0, 0x52494646);
+		file.setUint32(4, 36 + 2 * samples.length, true);
+		file.setUint32(8, 0x57415645);
+		file.setUint32(12, 0x666d7420);
+		file.setUint32(16, 16, true);
+		file.setUint16(20, 1, true);
+		file.setUint16(22, 1, true);
+		file.setUint32(24, rate, true);
+		file.setUint32(28, 2 * rate, true);
+		file.setUint16(32, 2, true);
+		file.setUint16(34, 16, true);
+		file.setUint32(36, 0x64617461);
+		file.setUint32(40, 2 * samples.length, true);
+		samples.forEach((sample, i) => file.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, sample)) * 32767, true));
+		return new Blob([file], { type: "audio/wav" });
+	}
+
+	async function transcribe(recording, signal) {
+		const form = new FormData();
+		form.append("model", LISTENER);
+		form.append("file", recording, "speech.wav");
+		const reply = await askVoice("/audio/transcriptions", form, {}, signal);
+		return ((await reply.json()).text ?? "").trim();
+	}
+
+	// Reads in parts, so it starts before the whole text has been turned into speech. Returns false
+	// when there's nothing to read.
+	async function speak(text, signal) {
+		const parts = speechParts(text);
+		const load = async (part) => {
+			const reply = await askVoice("/audio/speech", JSON.stringify({ ...SPEAKER, input: part }), { "Content-Type": "application/json" }, signal);
+			const data = await reply.arrayBuffer();
+			try {
+				return await sound.decodeAudioData(data);
+			} catch {
+				throw new Error("This browser can't play the speech.");
+			}
+		};
+		let next = parts.length ? load(parts[0]) : null;
+		for (let i = 0; i < parts.length; i++) {
+			const buffer = await next;
+			signal.throwIfAborted();
+			// The next part loads while this one plays. If it fails, that shows when it's needed.
+			next = i + 1 < parts.length ? load(parts[i + 1]) : null;
+			next?.catch(() => {});
+			await new Promise((resolve, reject) => {
+				const player = sound.createBufferSource();
+				player.buffer = buffer;
+				player.connect(sound.destination);
+				player.onended = resolve;
+				player.start();
+				whenStopped(signal, () => {
+					player.stop();
+					reject(signal.reason);
+				});
+			});
+		}
+		return parts.length > 0;
+	}
+
+	// Leaves out what makes no sense aloud, such as code and Markdown's signs, and splits the rest
+	// between sentences. The first part is short, so the reading starts soon.
+	function speechParts(text) {
+		const plain = text
+			.replace(/^ *(```|~~~)[\s\S]*?(^ *\1.*$|$(?![\s\S]))/gm, "")
+			.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/https?:\/\/(?:www\.)?([^\s/]+)\S*/g, "$1")
+			.replace(/^[ \t]*(?:#{1,6}|>|[-*+])[ \t]+/gm, "")
+			.replace(/^[ \t|:*_-]+$/gm, "")
+			.replace(/\*\*|__|[*`]/g, "")
+			.replace(/[ \t]*\|[ \t]*/g, ", ");
+		const parts = [];
+		for (const sentence of plain.match(/[\s\S]+?(?:[.!?…]["')\]]*(?=\s)|[。！？]|\n|$)\s*/g) ?? []) {
+			if (!parts.length || parts.at(-1).length > (parts.length === 1 ? 60 : 300)) {
+				parts.push("");
+			}
+			parts[parts.length - 1] += sentence;
+		}
+		return parts.map((part) => part.trim()).filter((part) => /[\p{L}\p{N}]/u.test(part));
+	}
+
+	// Returns the Worker's answer when it's a good one.
+	async function askVoice(path, body, headers, signal) {
+		let reply;
+		try {
+			reply = await fetch(WORKER + path, {
+				method: "POST",
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), ...headers },
+				body,
+				signal,
+			});
+		} catch {
+			signal.throwIfAborted();
+			throw new Error("The Worker didn't answer.");
+		}
+		if (reply.ok) {
+			return reply;
+		}
+		const answer = await reply.json().catch(() => null);
+		if (reply.status === 401) {
+			localStorage.removeItem(SAVED_PASSWORD);
+		}
+		throw new Error(reply.status === 404 && answer?.worker ? "The Worker can't do speech yet. It needs the new worker.js."
+			: answer?.worker || answer?.error?.message || `The speech request failed (status ${reply.status}).`);
 	}
 
 	get("model").addEventListener("change", showEfforts);
@@ -1134,37 +1569,18 @@
 			get("form").requestSubmit();
 		}
 	});
+	get("dictate").addEventListener("click", () => startVoice(dictate));
+	get("talk").addEventListener("click", () => startVoice(converse));
+	get("voiceStop").addEventListener("click", stopVoice);
+	get("voiceNext").addEventListener("click", () => voiceNext());
 	get("form").addEventListener("submit", (event) => {
 		event.preventDefault();
 		const text = get("message").value.trim();
-		if (!text || waiting.has(current) || !checkTokens()) {
-			return;
+		if (text && send(text)) {
+			get("message").value = "";
+			fitMessage();
+			ask(current);
 		}
-		try {
-			if (!current || !addMessage(current, "user", text)) {
-				const id = crypto.randomUUID();
-				save([{
-					id,
-					title: text.replace(/\s+/g, " "),
-					model: get("model").value,
-					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
-					effort: get("effort").value || undefined,
-					prompt: get("prompt").value.trim(),
-					maxTokens: get("tokens").valueAsNumber || null,
-					canEdit: get("canEdit").checked || undefined,
-					messages: [{ role: "user", text, time: Date.now() }],
-				}, ...load()]);
-				current = id;
-			}
-		} catch {
-			get("problem").textContent = "This browser has no room left to save the message. Delete a chat and try again.";
-			get("problem").hidden = false;
-			return;
-		}
-		get("problem").hidden = true;
-		get("message").value = "";
-		fitMessage();
-		ask(current);
 	});
 	get("cancel").addEventListener("click", () => get("confirm").close());
 	get("sure").addEventListener("click", () => {

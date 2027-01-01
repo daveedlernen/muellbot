@@ -12,6 +12,8 @@ const PAGES = "https://daveedlernen.github.io";
 const SITE = PAGES + "/muellbot/";
 // Everything that's published, with a folder for each branch.
 const PUBLISHED = "https://api.github.com/repos/daveedlernen/muellbot/git/trees/gh-pages?recursive=1";
+// What the page can ask OpenRouter for: replies, speech to text and text to speech.
+const PASSED_ON = ["/chat/completions", "/audio/transcriptions", "/audio/speech"];
 const SHORTEST_PASSWORD = 10;
 const REPOSITORY = "https://api.github.com/repos/daveedlernen/muellbot";
 // Every edit goes to this branch. When it doesn't exist, the first edit creates it from START_BRANCH.
@@ -49,8 +51,8 @@ async function answer(pathname, request, env) {
 	if (pathname === "/login" && request.method === "GET") {
 		return Response.json({ ok: true });
 	}
-	if (pathname === "/chat/completions" && request.method === "POST") {
-		return askLLM(request, env);
+	if (PASSED_ON.includes(pathname) && request.method === "POST") {
+		return askOpenRouter(pathname, request, env);
 	}
 	if (pathname === "/key" && request.method === "GET") {
 		return showUsage(env);
@@ -82,25 +84,29 @@ async function checkPassword(sent, env) {
 	return await same(sent, password) ? null : problem(401, "The Worker doesn't accept this password.");
 }
 
-async function askLLM(request, env) {
+async function askOpenRouter(pathname, request, env) {
 	const key = (env.LLM_KEY ?? "").trim();
 	if (!key) {
 		return problem(500, "LLM_KEY is missing in the Worker.");
 	}
-	const reply = await fetch(OPENROUTER + "/chat/completions", {
+	const reply = await fetch(OPENROUTER + pathname, {
 		method: "POST",
-		headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-		body: await request.text(),
+		// A recording comes as a form, and its Content-Type says where the parts begin.
+		headers: { "Authorization": "Bearer " + key, "Content-Type": request.headers.get("Content-Type") ?? "application/json" },
+		body: await request.arrayBuffer(),
 	});
-	const text = await reply.text();
 	if (reply.status === 401) {
 		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
 	}
-	const refusal = reply.ok ? null : whyRefused(text, Number(reply.headers.get("Retry-After")));
-	if (refusal) {
-		return problem(502, refusal);
+	let body = reply.body;
+	if (!reply.ok) {
+		body = await reply.text();
+		const refusal = whyRefused(body, Number(reply.headers.get("Retry-After")));
+		if (refusal) {
+			return problem(502, refusal);
+		}
 	}
-	return new Response(text, {
+	return new Response(body, {
 		status: reply.status,
 		headers: { "Content-Type": reply.headers.get("Content-Type") ?? "application/json" },
 	});
