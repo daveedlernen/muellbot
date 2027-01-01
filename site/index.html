@@ -49,8 +49,8 @@
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
-	select, #tokens, #chatTokens, #prompt, #name, #text { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
-	select, #tokens, #chatTokens, #name { height: 48px; padding: 0 12px; }
+	select, #tokens, #chatTokens, #prompt, #name, #text, #search { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #tokens, #chatTokens, #name, #search { height: 48px; padding: 0 12px; }
 	#prompt, #text { display: block; padding: 12px; resize: vertical; }
 	#keep { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
@@ -65,6 +65,14 @@
 	#usage dd { margin: 0; font-weight: 500; }
 	#prompts article { padding: 16px; border: 1px solid #333; border-radius: 12px; background: #1c1c1c; }
 	#prompts { gap: 12px; }
+	#models ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
+	#models li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #2b2b2b; }
+	#models li div { flex: 1; overflow-wrap: anywhere; }
+	#models small { display: block; font-size: 14px; color: #b8b8b8; }
+	#models li button { flex: none; }
+	#found:empty { display: none; }
+	#found button.result { flex: 1; padding: 0; text-align: left; display: flex; align-items: center; gap: 12px; }
+	#searchNote { margin: 0; color: #b8b8b8; }
 	h2 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
 	article p { margin: 0 0 12px; font-size: 15px; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; }
 	.problem { margin: 0; color: #ff9d94; overflow-wrap: anywhere; }
@@ -105,6 +113,7 @@
 	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
 	<ul id="chats"></ul>
 	<div id="more">
+		<button id="openModels">Models</button>
 		<button id="openPrompts">Saved prompts</button>
 		<button id="openUsage">Key usage <span id="amount"></span><span class="bar" aria-hidden="true"><span></span></span></button>
 	</div>
@@ -119,7 +128,7 @@
 	<main id="scroller">
 		<div id="setup">
 			<div><label for="model">Model</label><select id="model" autocomplete="off"></select></div>
-			<div><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
+			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
 			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
 			<div>
@@ -147,6 +156,13 @@
 			<dl id="amounts"></dl>
 			<p class="note" id="utc">Days, weeks and months start at midnight UTC.</p>
 		</div>
+		<div id="models">
+			<div><label for="search">Add a model</label><input id="search" type="search" autocomplete="off" placeholder="Search OpenRouter by name or id"></div>
+			<p id="searchNote" role="status" hidden></p>
+			<div id="modelsFailed" hidden><p class="problem" role="alert"></p><button class="plain" style="margin-top: 8px">Try again</button></div>
+			<ul id="found"></ul>
+			<div><h2>Your models</h2><ul id="list"></ul></div>
+		</div>
 		<div id="prompts"></div>
 		<form id="edit">
 			<div><label for="name">Name</label><input id="name" autocomplete="off" required></div>
@@ -173,30 +189,25 @@
 <script>
 	// The only address the password is sent to.
 	const WORKER = "https://muellbot.dsanosa.workers.dev";
-	// The first one is picked when a new chat starts.
-	const MODELS = {
-		"google/gemma-4-26b-a4b-it": "Gemma 4 26B",
-		"anthropic/claude-sonnet-5.6": "Claude Sonnet 5.6",
-		"openai/gpt-6.3-astra": "GPT-6.3 Astra",
-		"google/gemini-4-hydrogen": "Gemini 4 Hydrogen",
-		"mistralai/mistral-5-flash": "Mistral 5 Flash",
-		"deepseek/deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash",
-	};
-	// The effort choices of each model, and the one it starts on. They're from OpenRouter's model list.
-	const EFFORTS = {
-		"google/gemma-4-26b-a4b-it": { choices: ["off", "on"], start: "off" },
-		"anthropic/claude-sonnet-5.6": { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" },
-		"openai/gpt-6.3-astra": { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" },
-		"google/gemini-4-hydrogen": { choices: ["low", "medium", "high", "xhigh"], start: "medium" },
-		"mistralai/mistral-5-flash": { choices: ["low", "high", "max"], start: "high" },
-		"deepseek/deepseek-v4.1-flash-1214": { choices: ["none", "low", "high", "max"], start: "high" },
-	};
+	// The models a browser starts with. A model is { id, name, efforts }, and efforts holds the choices
+	// and the one it starts on, or is null when there's nothing to choose.
+	const FIRST_MODELS = [
+		{ id: "google/gemma-4-26b-a4b-it", name: "Gemma 4 26B", efforts: { choices: ["off", "on"], start: "off" } },
+		{ id: "anthropic/claude-sonnet-5.6", name: "Claude Sonnet 5.6", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra", efforts: { choices: ["low", "medium", "high", "xhigh", "max"], start: "medium" } },
+		{ id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", efforts: { choices: ["low", "medium", "high", "xhigh"], start: "medium" } },
+		{ id: "mistralai/mistral-5-flash", name: "Mistral 5 Flash", efforts: { choices: ["low", "high", "max"], start: "high" } },
+		{ id: "deepseek/deepseek-v4.1-flash-1214", name: "DeepSeek V4.1 Flash", efforts: { choices: ["none", "low", "high", "max"], start: "high" } },
+	];
+	// Public, so it's asked without the key or the password.
+	const ALL_MODELS = "https://openrouter.ai/api/v1/models";
 	// "off" and "on" are for a model without levels. "none" turns off a model that has them.
-	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 	// Every repository's pages share this browser storage, so the names say whose they are.
 	const SAVED_PASSWORD = "muellbot_password";
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
+	const SAVED_MODELS = "muellbot_models";
 	const SAVED_TOKENS = "muellbot_max_tokens";
 	// What Max tokens starts on until a number has been used.
 	const FIRST_TOKENS = 8000;
@@ -211,17 +222,18 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, effort, prompt, maxTokens, messages }. maxTokens is null without a
-	// maximum. Older chats have no effort or maxTokens. A message is { role, text, time, cut }, and cut is true when the
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, messages }. maxTokens is null
+	// without a maximum. Older chats have no modelName, effort or maxTokens. A message is { role, text, time, cut }, and cut is true when the
 	// reply reached the maximum.
 	// The newest chat is first.
-	let screen = "chat";  // or "usage", "prompts" or "edit". The new chat screen is "chat" too
+	let screen = "chat";  // or "usage", "models", "prompts" or "edit". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
 	let menu = null;      // the id of the chat whose three dots are open
 	let deleting = null;  // the id of the chat that the dialog asks about
 	const waiting = new Set();   // ids of chats that wait for a reply
 	const errors = {};           // why the last request of a chat failed
 	let usage = null;            // what the Worker says about the key, or { error }
+	let allModels = null;        // every model on OpenRouter that replies with text, once it has loaded
 	let editing = null;          // the id of the prompt in the form, or null for a new one
 	let cameFrom = "prompts";    // the screen that the form goes back to
 
@@ -237,6 +249,15 @@
 	// A saved prompt is { id, name, text }.
 	function loadPrompts() {
 		return JSON.parse(localStorage.getItem(SAVED_PROMPTS) ?? "[]");
+	}
+
+	function loadModels() {
+		return JSON.parse(localStorage.getItem(SAVED_MODELS)) ?? FIRST_MODELS;
+	}
+
+	// A removed model keeps its name in the chats that use it.
+	function modelName({ model, modelName }) {
+		return modelName ?? FIRST_MODELS.find(({ id }) => id === model)?.name ?? model;
 	}
 
 	// Returns false when the chat has been deleted.
@@ -304,18 +325,21 @@
 		get("title").textContent = {
 			chat: chat ? chat.title : "New chat",
 			usage: "Key usage",
+			models: "Models",
 			prompts: "Saved prompts",
 			edit: editing ? "Edit prompt" : "New prompt",
 		}[screen];
 		get("setup").hidden = screen !== "chat" || Boolean(chat);
 		get("chat").hidden = screen !== "chat" || !chat;
-		for (const name of ["usage", "prompts", "edit"]) {
+		for (const name of ["usage", "models", "prompts", "edit"]) {
 			get(name).hidden = screen !== name;
 		}
 		document.querySelector("footer").hidden = screen !== "chat";
+		get("openModels").className = screen === "models" ? "current" : "";
 		get("openPrompts").className = screen === "prompts" || screen === "edit" ? "current" : "";
 		get("openUsage").className = screen === "usage" ? "current" : "";
 		showUsage();
+		showModels();
 		showPrompts();
 		showSaved();
 		get("send").disabled = waiting.has(current);
@@ -325,7 +349,7 @@
 		if (screen !== "chat" || !chat) {
 			return;
 		}
-		get("aboutText").replaceChildren(element("b", "", (MODELS[chat.model] ?? chat.model) + effortText(chat.effort)), chat.prompt || "No system prompt");
+		get("aboutText").replaceChildren(element("b", "", modelName(chat) + effortText(chat.effort)), chat.prompt || "No system prompt");
 		// A number that's being typed stays as it is.
 		const field = get("chatTokens");
 		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
@@ -348,15 +372,132 @@
 		if (!effort) {
 			return "";
 		}
-		const name = EFFORT_NAMES[effort];
+		const name = EFFORT_NAMES[effort] ?? effort;
 		return name === "Off" || name === "On" ? `, Effort ${name.toLowerCase()}` : `, ${name} effort`;
 	}
 
 	// Lists what the picked model accepts.
 	function showEfforts() {
-		const { choices, start } = EFFORTS[get("model").value];
-		get("effort").replaceChildren(...choices.map((effort) => new Option(EFFORT_NAMES[effort], effort)));
-		get("effort").value = start;
+		const efforts = loadModels().find(({ id }) => id === get("model").value).efforts;
+		get("effortPart").hidden = !efforts;
+		get("effort").replaceChildren(...(efforts?.choices ?? []).map((effort) => new Option(EFFORT_NAMES[effort] ?? effort, effort)));
+		get("effort").value = efforts?.start ?? "";
+	}
+
+	// Turns what OpenRouter says about a model's reasoning into its effort choices.
+	function effortsOf(reasoning) {
+		if (!reasoning) {
+			return null;
+		}
+		const { mandatory, default_enabled, default_effort } = reasoning;
+		if (reasoning.supported_efforts === undefined) {
+			return mandatory ? null : { choices: ["off", "on"], start: default_enabled ? "on" : "off" };
+		}
+		// OpenRouter lists the highest first, and null means all of them.
+		const levels = [...(reasoning.supported_efforts ?? ["max", "xhigh", "high", "medium", "low", "minimal"])].reverse()
+			.filter((effort) => effort !== "none");
+		const off = reasoning.supported_efforts?.includes("none") ? "none" : "off";
+		const choices = mandatory ? levels : [off, ...levels];
+		const start = !mandatory && (default_enabled === false || default_effort === "none") ? off
+			: [default_effort, "medium"].find((effort) => choices.includes(effort)) ?? choices.at(-1);
+		return { choices, start };
+	}
+
+	// Fills the Models screen and the dropdown on the new chat screen.
+	function showModels() {
+		const models = loadModels();
+		const picked = get("model").value;
+		get("model").replaceChildren(...models.map(({ id, name }) => new Option(name, id)));
+		if (models.some(({ id }) => id === picked)) {
+			get("model").value = picked;
+		} else {
+			showEfforts();
+		}
+		get("list").replaceChildren(...models.map((model) => {
+			const item = element("li", "", "");
+			const remove = button("plain", "Remove", () => saveModels(loadModels().filter(({ id }) => id !== model.id)));
+			remove.setAttribute("aria-label", "Remove " + model.name);
+			remove.disabled = models.length === 1;
+			item.append(nameAndId(model), remove);
+			return item;
+		}));
+		showFound();
+	}
+
+	function nameAndId({ id, name }) {
+		const made = element("div", "", name);
+		made.append(element("small", "", id));
+		return made;
+	}
+
+	function showFound() {
+		const words = get("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+		const mine = new Set(loadModels().map(({ id }) => id));
+		const found = !words.length ? [] : (allModels ?? []).filter(({ id, fullName }) => {
+			const text = (fullName + " " + id).toLowerCase();
+			return words.every((word) => text.includes(word));
+		});
+		get("searchNote").textContent = allModels ? "No model matches." : "Loading OpenRouter's models…";
+		get("searchNote").hidden = !words.length || found.length > 0 || !get("modelsFailed").hidden;
+		get("found").replaceChildren(...found.map((model) => {
+			const item = element("li", "", "");
+			const add = button("result", "", () => {
+				const { id, name, efforts } = model;
+				const models = loadModels();
+				if (!models.some((other) => other.id === id)) {
+					saveModels([...models, { id, name, efforts }]);
+				}
+			});
+			add.disabled = mine.has(model.id);
+			add.append(nameAndId(model), element("span", "", add.disabled ? "Added" : "Add"));
+			item.append(add);
+			return item;
+		}));
+	}
+
+	function saveModels(models) {
+		// The last model stays, also when another tab removed the others.
+		if (!models.length) {
+			return show();
+		}
+		try {
+			localStorage.setItem(SAVED_MODELS, JSON.stringify(models));
+		} catch {
+			alertModels("This browser has no room left to save the models. Delete a chat and try again.", false);
+			return;
+		}
+		if (allModels) {
+			get("modelsFailed").hidden = true;
+		}
+		showModels();
+	}
+
+	function alertModels(text, canRetry) {
+		get("modelsFailed").firstChild.textContent = text;
+		get("modelsFailed").lastChild.hidden = !canRetry;
+		get("modelsFailed").hidden = false;
+	}
+
+	async function loadAllModels() {
+		get("modelsFailed").hidden = true;
+		showFound();
+		if (allModels) {
+			return;
+		}
+		try {
+			const reply = await fetch(ALL_MODELS);
+			const { data } = await reply.json();
+			allModels = data.filter(({ architecture }) => architecture.output_modalities.includes("text")).map(({ id, name, reasoning }) => ({
+				id,
+				fullName: name,
+				// Without the company, which is in the id.
+				name: FIRST_MODELS.find((model) => model.id === id)?.name ?? name.replace(/^[^:]+: /, "").trim(),
+				efforts: effortsOf(reasoning),
+			}));
+		} catch {
+			alertModels("OpenRouter's model list didn't load.", true);
+		}
+		showFound();
 	}
 
 	function goTo(name) {
@@ -467,6 +608,7 @@
 		get("message").value = "";
 		fitMessage();
 		if (!id) {
+			showModels();
 			get("model").selectedIndex = 0;
 			showEfforts();
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
@@ -556,13 +698,14 @@
 		return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}_${two(date.getHours())}h${two(date.getMinutes())}`;
 	}
 
-	function markdown({ model, prompt, messages }) {
+	function markdown(chat) {
+		const { model, prompt, messages } = chat;
 		let turn = 0;
 		const turns = messages.map(({ role, text, time }) => {
 			turn += role === "user" ? 1 : 0;
 			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${text}`;
 		});
-		const name = MODELS[model] ? `${MODELS[model]} (${model})` : model;
+		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
 		return ["# System Prompt", prompt || "None", "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
 	}
 
@@ -589,9 +732,15 @@
 		box.style.height = Math.max(44, box.scrollHeight) + "px";
 	}
 
-	get("model").append(...Object.entries(MODELS).map(([id, name]) => new Option(name, id)));
 	get("model").addEventListener("change", showEfforts);
 	get("login").firstChild.href = WORKER;
+	get("openModels").addEventListener("click", () => {
+		get("search").value = "";
+		goTo("models");
+		loadAllModels();
+	});
+	get("search").addEventListener("input", showFound);
+	get("modelsFailed").lastChild.addEventListener("click", loadAllModels);
 	get("openPrompts").addEventListener("click", () => goTo("prompts"));
 	get("openUsage").addEventListener("click", () => {
 		goTo("usage");
@@ -671,7 +820,8 @@
 					id,
 					title: text.replace(/\s+/g, " "),
 					model: get("model").value,
-					effort: get("effort").value,
+					modelName: get("model").selectedOptions[0].text,
+					effort: get("effort").value || undefined,
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
 					messages: [{ role: "user", text, time: Date.now() }],
