@@ -54,14 +54,13 @@
 	#menu { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	h1 { margin: 0; font-size: 17px; line-height: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	/* The name heads the sidebar. */
-	#sideBrand { flex: none; padding: 4px 16px 0; font-family: Arvo, serif; font-weight: 700; font-size: 22px; line-height: 1.3; }
+	#sideBrand { flex: none; align-self: flex-start; padding: 4px 16px 0; border-radius: 10px; text-align: left; font-family: Arvo, serif; font-weight: 700; font-size: 22px; line-height: 1.3; }
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
-	select, #tokens, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
-	select, #tokens, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
+	select, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
 	#prompt, #text, #promptletText { display: block; padding: 12px; resize: vertical; }
-	#keep, #makeDefault { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
 	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
 	.buttons { display: flex; gap: 8px; }
@@ -163,7 +162,6 @@
 	#list .open small { color: #b8b8b8; }
 	#list .open small.cost { color: #ededed; }
 	.chevron { flex: none; color: #b8b8b8; }
-	#costLine, #effortNote { margin: 8px 0 0; }
 	button.inline { padding: 0; border-radius: 4px; text-decoration: underline; color: #ededed; font-size: inherit; }
 	#back2 { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 	.wideOnly { display: none; }
@@ -219,6 +217,32 @@
 	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
 	#from { display: block; margin-top: 8px; }
+
+	/* The start page, which is the new chat screen: the time in the middle, and the chat's settings in short rows above the message box. */
+	#setup { min-height: 100%; gap: 12px; }
+	#clockSpot { flex: 1; min-height: 140px; display: grid; place-items: center; }
+	#clock { margin: 0; font-size: 96px; line-height: 1; font-weight: 300; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+	#controls { display: flex; flex-direction: column; gap: 8px; }
+	#controls .line { display: flex; flex-wrap: wrap; gap: 8px; }
+	#controls .pick { flex: 1; height: 44px; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 0 0 10px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; font-size: 14px; font-weight: 400; cursor: pointer; }
+	#controls .pick > span { flex: none; color: #b8b8b8; }
+	#controls .pick select, #controls .pick input[type="number"] { flex: 1; width: auto; height: 42px; padding: 0 8px 0 0; border: 0; border-radius: 10px; background: transparent; font-size: 14px; }
+	#modelPick { flex: 1 1 100% !important; }
+	#tokensPick { flex: none !important; }
+	#tokens { flex: none !important; width: 64px !important; }
+	#editPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
+	#canEdit { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
+	#savedPick { flex: 0 0 130px !important; }
+	#setup #prompt { flex: 1; width: auto; height: 44px; max-height: 160px; padding: 11px 12px; resize: none; font-size: 14px; line-height: 20px; }
+	#keep { flex: none; height: 44px; padding: 0 12px; font-size: 14px; }
+	#newTags { margin-top: 0; }
+	#costLine { margin: 0; font-size: 13px; }
+	#costLine button.inline { font-size: 13px; }
+	@media (min-width: 800px) {
+		#clock { font-size: 160px; }
+		#modelPick { flex: 2 1 0 !important; }
+		#savedPick { flex-basis: 180px !important; }
+	}
 
 	/* Prompts in the sidebar opens to System prompts and Promptlets. */
 	#more #promptsToggle { display: flex; align-items: center; gap: 4px; }
@@ -300,7 +324,7 @@
 </style>
 
 <nav id="sidebar" aria-label="Sidebar">
-	<span id="sideBrand">Müllbot</span>
+	<button id="sideBrand" aria-label="Müllbot: open the start page">Müllbot</button>
 	<button id="new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>New chat</button>
 	<ul id="chats"></ul>
 	<div id="selecting"><button id="select">Select</button><button id="selectAll">Select all</button><button id="stopSelecting">Cancel</button></div>
@@ -343,16 +367,21 @@
 	</div>
 	<main id="scroller">
 		<div id="setup">
-			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button></p><button id="makeDefault" class="plain">Make default</button></div>
-			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select><p id="effortNote" class="note">More effort means more thinking, which is paid like the reply.</p></div>
-			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
-			<label class="tick" style="padding: 0"><input id="canEdit" type="checkbox" autocomplete="off">Can edit Müllbot</label>
-			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
-			<div>
-				<label for="prompt">System prompt</label>
-				<textarea id="prompt" rows="6" placeholder="Optional. Tell the model how to act in this chat."></textarea>
+			<div id="clockSpot"><p id="clock"></p></div>
+			<div id="controls">
+				<div class="line">
+					<label id="modelPick" class="pick"><span>Model</span><select id="model" autocomplete="off"></select></label>
+					<label id="effortPart" class="pick"><span>Effort</span><select id="effort" autocomplete="off"></select></label>
+					<label id="tokensPick" class="pick"><span>Max</span><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None" aria-label="Max tokens"></label>
+					<label id="editPick" class="pick"><input id="canEdit" type="checkbox" autocomplete="off">Can edit</label>
+				</div>
+				<div class="line">
+					<label id="savedPick" class="pick"><span>Prompt</span><select id="saved" aria-label="Saved prompt"></select></label>
+					<textarea id="prompt" rows="1" aria-label="System prompt" placeholder="System prompt (optional)"></textarea>
+					<button id="keep" class="plain">Save</button>
+				</div>
 				<div id="newTags" class="tags compact"></div>
-				<button id="keep" class="plain">Save this prompt</button>
+				<p id="costLine" class="note"><span></span> <button id="openDetails" class="inline">Details</button> <button id="makeDefault" class="inline">Make default</button></p>
 			</div>
 		</div>
 		<div id="chat">
@@ -904,7 +933,7 @@
 		}
 		showList(chats);
 		get("title").textContent = {
-			chat: chat ? chat.title : "New chat",
+			chat: chat ? chat.title : "",
 			usage: "Key usage",
 			models: "Models",
 			prompts: "System prompts",
@@ -1267,6 +1296,9 @@
 		get("saved").replaceChildren(new Option("None", ""), ...prompts.map((prompt) => new Option(prompt.name, prompt.id)));
 		get("saved").value = picked ? picked.id : "";
 		get("keep").hidden = !text || Boolean(picked);
+		const box = get("prompt");
+		box.style.height = "";
+		box.style.height = Math.max(44, Math.min(160, box.scrollHeight)) + "px";
 	}
 
 	function loadPromptlets() {
@@ -3247,6 +3279,18 @@
 	get("exportSelected").addEventListener("click", () => confirm(`Export ${count(selected.size)}?`, "Export", exportSelected));
 	// Another tab changed the chats or the login.
 	addEventListener("storage", show);
+
+	// The start page's clock, in 24-hour time.
+	function showClock() {
+		const now = new Date();
+		const text = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+		if (get("clock").textContent !== text) {
+			get("clock").textContent = text;
+		}
+	}
+	showClock();
+	setInterval(showClock, 1000);
+	get("sideBrand").addEventListener("click", () => open(null));
 
 	open(null);
 	loadUsage();
