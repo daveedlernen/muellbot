@@ -1,9 +1,11 @@
-// A Cloudflare Worker with the login page. It also passes LLM requests on to OpenRouter, so the
-// key never reaches the browser.
+// A Cloudflare Worker with the login page. It also passes LLM requests on to OpenRouter, and reads
+// and edits this repository on GitHub, so the key and the token never reach the browser.
 //
 // These are secrets in the Worker's settings. They never go in this file:
 //   DAVEED_PASSWORD   the login password, at least 10 characters
 //   LLM_KEY           an OpenRouter key. The login works without it
+//   GITHUB_TOKEN      a fine-grained GitHub token for this repository only, with Contents set to
+//                     read and write. Everything but editing works without it
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
@@ -11,6 +13,10 @@ const SITE = PAGES + "/muellbot/";
 // Everything that's published, with a folder for each branch.
 const PUBLISHED = "https://api.github.com/repos/daveedlernen/muellbot/git/trees/gh-pages?recursive=1";
 const SHORTEST_PASSWORD = 10;
+const REPOSITORY = "https://api.github.com/repos/daveedlernen/muellbot";
+// Every edit goes to this branch. When it doesn't exist, the first edit creates it from START_BRANCH.
+const EDIT_BRANCH = "muellbot-edits";
+const START_BRANCH = "dev";
 
 export default {
 	async fetch(request, env) {
@@ -48,6 +54,18 @@ async function answer(pathname, request, env) {
 	}
 	if (pathname === "/key" && request.method === "GET") {
 		return showUsage(env);
+	}
+	const tool = { "GET /files": listFiles, "GET /file": readFile, "POST /edit": editFile }[request.method + " " + pathname];
+	if (tool) {
+		try {
+			return Response.json(await tool(request, env));
+		} catch (error) {
+			// What askGitHub throws is already an answer.
+			if (error instanceof Response) {
+				return error;
+			}
+			throw error;
+		}
 	}
 	return problem(404, "The Worker doesn't know this request.");
 }
@@ -129,6 +147,143 @@ async function showUsage(env) {
 	// Only these, because the answer has more about the key.
 	const { limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly } = data;
 	return Response.json({ limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly });
+}
+
+// The next three answer with { refused } when the model can do something about it, and the page
+// passes that on to the model.
+
+async function listFiles(request, env) {
+	const { name } = await findBranch(env);
+	const { body } = await askGitHub(env, `/git/trees/${name}?recursive=1`);
+	return { files: body.tree.filter(({ type }) => type === "blob").map(({ path }) => path) };
+}
+
+async function readFile(request, env) {
+	const path = new URL(request.url).searchParams.get("path") ?? "";
+	const { name } = await findBranch(env);
+	const { text, refused } = await getFile(env, path, name);
+	if (refused) {
+		return { refused };
+	}
+	return text === null ? { refused: `There's no file ${path}.` } : { text };
+}
+
+// Replaces "old" with "new" and commits it, or creates the file when "old" is empty.
+async function editFile(request, env) {
+	const { path, old, new: changed, message } = await request.json();
+	if (![path, old, changed].every((value) => typeof value === "string")) {
+		return { refused: "path, old_text and new_text all have to be text." };
+	}
+	if (path.startsWith(".github/workflows/")) {
+		return { refused: "Files in .github/workflows can't be changed from here." };
+	}
+	const branch = await findBranch(env);
+	const { text, sha, refused } = await getFile(env, path, branch.name);
+	if (refused) {
+		return { refused };
+	}
+	if (text === null && old) {
+		return { refused: `There's no file ${path}. To create it, leave old_text empty.` };
+	}
+	if (text !== null && !old) {
+		return { refused: `${path} already exists, so old_text can't be empty.` };
+	}
+	if (old === changed) {
+		return { refused: "old_text and new_text are the same, so there's nothing to change." };
+	}
+	const start = text === null ? 0 : text.indexOf(old);
+	if (start === -1) {
+		return { refused: `old_text isn't in ${path}. Read the file again and copy the text exactly.` };
+	}
+	if (text !== null && text.lastIndexOf(old) !== start) {
+		return { refused: `old_text is in ${path} more than once. Include more of the text around it.` };
+	}
+	if (branch.name !== EDIT_BRANCH) {
+		// 422 means that another edit has just created it.
+		await askGitHub(env, "/git/refs", { ref: "refs/heads/" + EDIT_BRANCH, sha: branch.sha }, "POST", [422]);
+	}
+	const whole = text === null ? changed : text.slice(0, start) + changed + text.slice(start + old.length);
+	const { status, body } = await askGitHub(env, "/contents/" + encodePath(path), {
+		message: (typeof message === "string" && message.trim()) || "Edit " + path,
+		content: toBase64(whole),
+		branch: EDIT_BRANCH,
+		sha,
+	}, "PUT", [409, 422]);
+	if (status === 409) {
+		return { refused: `${path} changed on GitHub in the meantime. Read it again.` };
+	}
+	if (status === 422) {
+		return { refused: `GitHub didn't accept the edit: ${body?.message}` };
+	}
+	return { commit: { path, url: body.commit.html_url } };
+}
+
+// The branch to read from, with its newest commit.
+async function findBranch(env) {
+	for (const name of [EDIT_BRANCH, START_BRANCH]) {
+		const { status, body } = await askGitHub(env, "/git/ref/heads/" + name, null, "GET", [404]);
+		if (status !== 404) {
+			return { name, sha: body.object.sha };
+		}
+	}
+	throw problem(502, `GitHub has no branch ${START_BRANCH}, or GITHUB_TOKEN isn't for this repository.`);
+}
+
+// "text" is null when there's no such file.
+async function getFile(env, path, branch) {
+	// A ".." would lead out of the files, to GitHub's other addresses.
+	if (path.split("/").some((part) => ["", ".", ".."].includes(part))) {
+		return { refused: "This isn't a path of a file. A path looks like site/index.html." };
+	}
+	const { status, body } = await askGitHub(env, `/contents/${encodePath(path)}?ref=${branch}`, null, "GET", [404]);
+	if (status === 404) {
+		return { text: null };
+	}
+	if (body.type !== "file") {
+		return { refused: `${path} isn't a file.` };
+	}
+	if (body.encoding !== "base64") {
+		return { refused: `${path} is too big to read.` };
+	}
+	try {
+		const bytes = Uint8Array.from(atob(body.content.replace(/\s/g, "")), (letter) => letter.charCodeAt(0));
+		return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), sha: body.sha };
+	} catch {
+		return { refused: `${path} isn't a text file.` };
+	}
+}
+
+// Statuses in "expected" are returned. Any other error stops the work.
+async function askGitHub(env, path, data, method = "GET", expected = []) {
+	const token = (env.GITHUB_TOKEN ?? "").trim();
+	if (!token) {
+		throw problem(500, "GITHUB_TOKEN is missing in the Worker.");
+	}
+	const reply = await fetch(REPOSITORY + path, {
+		method,
+		headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "User-Agent": "muellbot" },
+		...(data ? { body: JSON.stringify(data) } : {}),
+	});
+	if (reply.status === 401) {
+		throw problem(502, "GitHub doesn't accept GITHUB_TOKEN. It may have expired.");
+	}
+	const body = await reply.json().catch(() => null);
+	if (!reply.ok && !expected.includes(reply.status)) {
+		throw problem(502, `GitHub sent back error ${reply.status}: ${body?.message ?? "no reason given"}`);
+	}
+	return { status: reply.status, body };
+}
+
+function encodePath(path) {
+	return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function toBase64(text) {
+	let letters = "";
+	for (const byte of new TextEncoder().encode(text)) {
+		letters += String.fromCharCode(byte);
+	}
+	return btoa(letters);
 }
 
 // The pages show what's in "worker" as it is.
