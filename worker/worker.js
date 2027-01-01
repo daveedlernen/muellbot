@@ -89,11 +89,13 @@ async function askOpenRouter(pathname, request, env) {
 	if (!key) {
 		return problem(500, "LLM_KEY is missing in the Worker.");
 	}
+	// A recording comes as a form, and its Content-Type says where the parts begin.
+	const type = request.headers.get("Content-Type") ?? "application/json";
+	const sent = await request.arrayBuffer();
 	const reply = await fetch(OPENROUTER + pathname, {
 		method: "POST",
-		// A recording comes as a form, and its Content-Type says where the parts begin.
-		headers: { "Authorization": "Bearer " + key, "Content-Type": request.headers.get("Content-Type") ?? "application/json" },
-		body: await request.arrayBuffer(),
+		headers: { "Authorization": "Bearer " + key, "Content-Type": type },
+		body: sent,
 	});
 	if (reply.status === 401) {
 		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
@@ -103,7 +105,7 @@ async function askOpenRouter(pathname, request, env) {
 		body = await reply.text();
 		const refusal = whyRefused(body, Number(reply.headers.get("Retry-After")));
 		if (refusal) {
-			return problem(502, refusal);
+			return problem(502, refusal + "\n\n" + await refusalDetails(pathname, type, sent, reply.status, body, key));
 		}
 	}
 	return new Response(body, {
@@ -134,6 +136,51 @@ function whyRefused(text, seconds) {
 		default:
 			return null;
 	}
+}
+
+// For debugging a refusal over money: which request it was, what OpenRouter said, and what the
+// key has left according to OpenRouter, so the numbers can be compared with the Key usage screen.
+async function refusalDetails(pathname, type, sent, status, text, key) {
+	const lines = [`Request: ${pathname}, model ${await modelOf(type, sent) ?? "unknown"}`];
+	let error = {};
+	try {
+		error = JSON.parse(text).error ?? {};
+	} catch {}
+	lines.push(`OpenRouter: status ${status}${error.code ? `, code ${error.code}` : ""}, "${error.message ?? "no message"}"`);
+	const metadata = error.metadata ?? {};
+	const shown = Object.entries(metadata).filter(([, value]) => value === null || ["string", "number", "boolean"].includes(typeof value));
+	if (shown.length) {
+		lines.push("OpenRouter's details: " + shown.map(([name, value]) => `${name} ${value}`).join(", "));
+	}
+	try {
+		const answer = await fetch(OPENROUTER + "/key", { headers: { "Authorization": "Bearer " + key } });
+		if (answer.ok) {
+			const { limit, limit_remaining, limit_reset, usage, usage_daily } = (await answer.json()).data;
+			lines.push(`Key now: limit ${money(limit)}, left ${money(limit_remaining)}, resets ${limit_reset ?? "never"}, `
+				+ `used today ${money(usage_daily)}, used in all ${money(usage)}`);
+		} else {
+			lines.push(`Key now: OpenRouter sent back error ${answer.status} for the usage.`);
+		}
+	} catch {
+		lines.push("Key now: OpenRouter didn't answer about the usage.");
+	}
+	return lines.join("\n");
+}
+
+// The model the page asked for, from the JSON or from the recording's form.
+async function modelOf(type, sent) {
+	try {
+		if (type.startsWith("multipart/form-data")) {
+			return (await new Response(sent, { headers: { "Content-Type": type } }).formData()).get("model");
+		}
+		return JSON.parse(new TextDecoder().decode(sent)).model;
+	} catch {
+		return null;
+	}
+}
+
+function money(amount) {
+	return typeof amount === "number" ? "$" + amount.toFixed(4) : amount === null ? "none" : "unknown";
 }
 
 // What the key has spent, in dollars. "limit" is null when the key has none.
