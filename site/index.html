@@ -217,6 +217,17 @@
 	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
 	#from { display: block; margin-top: 8px; }
+	/* A Markdown file added to a message, above the message box and in the message. */
+	#fileBox { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; padding: 6px 4px 6px 12px; border: 1px solid #3a3a3a; border-radius: 16px; background: #1c1c1c; font-size: 14px; }
+	#fileBox > div, .fileCard > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+	#fileName, .fileCard b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#fileSize, .fileCard small { font-size: 13px; color: #b8b8b8; }
+	#unfile { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
+	.fileIcon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+	.user.withFile { display: flex; flex-direction: column; gap: 8px; min-width: min(260px, 85%); }
+	.fileCard { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid #484848; border-radius: 12px; background: #262626; text-align: left; }
+	.fileText { max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 10px; background: #1c1c1c; font: 13px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+	#form #attach { margin-left: -11px; color: #b8b8b8; }
 
 	/* The start page, which is the new chat screen: the time in the middle, and the chat's settings in short rows above the message box. */
 	#setup { min-height: 100%; gap: 12px; }
@@ -507,7 +518,14 @@
 			<div><span id="quoteLabel"></span><blockquote id="quoteText"></blockquote></div>
 			<button id="unquote" type="button" aria-label="Remove the quote"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M6 6l10 10M16 6L6 16"/></svg></button>
 		</div>
+		<div id="fileBox" hidden>
+			<svg class="fileIcon" aria-hidden="true" viewBox="0 0 20 20"><path d="M5 2.5h6.5L15.5 6.5v11h-10.5zM11.5 2.5v4h4M7.5 10.5h5M7.5 13.5h5"/></svg>
+			<div><span id="fileName"></span><span id="fileSize"></span></div>
+			<button id="unfile" type="button" aria-label="Remove the file"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M6 6l10 10M16 6L6 16"/></svg></button>
+		</div>
 		<form id="form">
+			<button id="attach" type="button" aria-label="Add a Markdown file"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M16 9.5l-6.2 6.2a4 4 0 0 1-5.7-5.7l6.6-6.6a2.7 2.7 0 0 1 3.8 3.8l-6.5 6.5a1.3 1.3 0 0 1-1.9-1.9l5.9-5.9"/></svg></button>
+			<input id="fileInput" type="file" accept=".md,.markdown,text/markdown" hidden>
 			<textarea id="message" rows="1" aria-label="Message" placeholder="Message Müllbot"></textarea>
 			<button id="dictate" type="button" aria-label="Dictate"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5v3"/></svg></button>
 			<button id="talk" type="button" aria-label="Start a conversation"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 8.5v3M6.5 5.5v9M10 3v14M13.5 5.5v9M17 8.5v3"/></svg></button>
@@ -730,6 +748,7 @@
 	let aboutGone = false;       // true when the box at the top of the chat has been scrolled past
 	let quoting = null;          // the quote above the message box, as { text, label, from, plain }, or null.
 	                             // plain is true after Send to a new model: with no note, it's sent as a plain message
+	let attaching = null;        // the Markdown file added to the next message, as { name, text }, or null
 	let menuFor = null;          // the message whose menu is open, as { chat, index }, or null
 	let moreFor = null;          // the message the … button is next to
 	let menuOpened = 0;          // when the menu opened, so the click that ends a long-press doesn't close it
@@ -795,7 +814,7 @@
 	}
 
 	// Returns false when the chat has been deleted.
-	function addMessage(id, role, text, cut, spent, quote) {
+	function addMessage(id, role, text, cut, spent, quote, file) {
 		const chats = load();
 		const chat = chats.find((chat) => chat.id === id);
 		if (!chat) {
@@ -804,7 +823,7 @@
 		// cost is in dollars and tokens is [in, out], when OpenRouter said what the reply cost.
 		const paid = Number.isFinite(spent?.cost) ? { cost: spent.cost } : {};
 		const counted = Number.isFinite(spent?.input) && Number.isFinite(spent?.output) ? { tokens: [spent.input, spent.output] } : {};
-		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted, ...(quote ? { quote } : {}) });
+		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted, ...(quote ? { quote } : {}), ...(file ? { file } : {}) });
 		save(chats);
 		return true;
 	}
@@ -1009,8 +1028,8 @@
 			field.dataset.chat = chat.id;
 			field.value = chat.maxTokens ?? "";
 		}
-		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits, quote }, i, messages) => [
-			messageElement(role, text, quote, i, menuFor?.chat === chat.id && menuFor.index === i),
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits, quote, file }, i, messages) => [
+			messageElement(role, text, quote, i, menuFor?.chat === chat.id && menuFor.index === i, file),
 			...(commits ?? []).map(({ path, url }) => link("commit", `Edited ${path}. `, "See the commit", url)),
 			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
 			...(role === "assistant" && messages[i - 1]?.commits ? [link("commit", "", "Open the edited page", EDITED_PAGE)] : []),
@@ -1618,6 +1637,7 @@
 		closePanel();
 		closeMessageMenu();
 		quoting = null;
+		attaching = null;
 		screen = "chat";
 		current = id;
 		menu = null;
@@ -1650,19 +1670,19 @@
 	}
 
 	// Adds the user's message to the open chat, or to a new one. Returns false when that didn't work.
-	function send(text, quote) {
+	function send(text, quote, file) {
 		if (waiting.has(current) || !checkTokens()) {
 			return false;
 		}
 		try {
-			if (!current || !addMessage(current, "user", text, undefined, undefined, quote)) {
+			if (!current || !addMessage(current, "user", text, undefined, undefined, quote, file)) {
 				const id = crypto.randomUUID();
 				const line = newLine;
 				newLine = randomLine();
 				save([{
 					id,
 					line,
-					title: [quote, text].filter(Boolean).join(" ").replace(/^[>\s]+/, "").replace(/\s+/g, " "),
+					title: [quote, text].filter(Boolean).join(" ").replace(/^[>\s]+/, "").replace(/\s+/g, " ") || file?.name || "",
 					model: get("model").value,
 					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
 					effort: get("effort").value || undefined,
@@ -1672,7 +1692,7 @@
 					searchWeb: get("searchWeb").checked || undefined,
 					...(newPromptlets.added.length || newPromptlets.removed.length ? { promptlets: newPromptlets } : {}),
 					from: quoting?.from,
-					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}) }],
+					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}), ...(file ? { file } : {}) }],
 				}, ...load()]);
 				current = id;
 			}
@@ -1774,7 +1794,7 @@
 					...(tools.length ? { tools } : {}),
 					messages: [
 						...(system ? [{ role: "system", content: system }] : []),
-						...messages.map((message) => ({ role: message.role, content: withQuote(message) + commitNote(message.commits) })),
+						...messages.map((message) => ({ role: message.role, content: withFile(message) + commitNote(message.commits) })),
 						...work,
 					],
 				}),
@@ -1879,12 +1899,21 @@
 		const turns = messages.map((message) => {
 			const { role, time, commits } = message;
 			turn += role === "user" ? 1 : 0;
-			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${withQuote(message)}`
+			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${withFile(message)}`
 				+ (commits ?? []).map(({ path, url }) => `\n\nEdited ${path}: ${url}`).join("");
 		});
 		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
 		const promptlets = promptletsPart(chat.promptlets);
-		return ["# System Prompt", prompt || "None", ...(promptlets ? ["# Promptlets", promptlets.replace(/^## /gm, "### ")] : []), "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
+		return [
+			"# Header",
+			"## Title", chat.title || "Untitled",
+			"## Model", name,
+			"## System prompt", prompt || "None",
+			...(promptlets ? ["## Promptlets", promptlets.replace(/^## /gm, "### ")] : []),
+			"## Effort", chat.effort ? EFFORT_NAMES[chat.effort] ?? chat.effort : "Default",
+			"## Max tokens", chat.maxTokens ? String(chat.maxTokens) : "None",
+			"# Chat", ...turns,
+		].join("\n\n") + "\n";
 	}
 
 	function download(id) {
@@ -1973,9 +2002,58 @@
 		return quote ? quote.split("\n").map((line) => "> " + line).join("\n") + (text ? "\n\n" + text : "") : text;
 	}
 
-	function messageElement(role, text, quote, index, lifted) {
+	// The message with its file first, when it has one: the file's name, then its text in a code block,
+	// fenced with more backticks than the file has in a row, so nothing in the file can end the block.
+	function withFile(message) {
+		const rest = withQuote(message);
+		const { file } = message;
+		if (!file) {
+			return rest;
+		}
+		const longest = Math.max(0, ...(file.text.match(/`+/g) ?? []).map((run) => run.length));
+		const fence = "`".repeat(Math.max(3, longest + 1));
+		return `Attached file: ${file.name}\n\n${fence}markdown\n${file.text.replace(/\n$/, "")}\n${fence}` + (rest ? "\n\n" + rest : "");
+	}
+
+	function fileSize(text) {
+		const lines = text.split("\n").length;
+		return lines === 1 ? "1 line" : lines.toLocaleString("en-US") + " lines";
+	}
+
+	// The card of a message's file. Tapping it shows the file's text under it, and tapping again hides it.
+	function fileCard(file) {
+		const card = document.createElement("button");
+		card.type = "button";
+		card.className = "fileCard";
+		card.setAttribute("aria-expanded", "false");
+		card.innerHTML = '<svg class="fileIcon" aria-hidden="true" viewBox="0 0 20 20"><path d="M5 2.5h6.5L15.5 6.5v11h-10.5zM11.5 2.5v4h4M7.5 10.5h5M7.5 13.5h5"/></svg>';
+		const words = document.createElement("span");
+		words.append(element("b", "", file.name), element("small", "", fileSize(file.text)));
+		card.append(words);
+		const shown = element("pre", "fileText", file.text);
+		shown.hidden = true;
+		card.addEventListener("click", () => {
+			if (Date.now() - menuOpened < 700) {
+				return;
+			}
+			shown.hidden = !shown.hidden;
+			card.setAttribute("aria-expanded", String(!shown.hidden));
+		});
+		return [card, shown];
+	}
+
+	function messageElement(role, text, quote, index, lifted, file) {
 		let made;
-		if (quote) {
+		if (file) {
+			made = element("div", "message withFile " + role, "");
+			made.append(...fileCard(file));
+			if (quote) {
+				made.append(element("blockquote", "", quote));
+			}
+			if (text) {
+				made.append(element("p", "message", text));
+			}
+		} else if (quote) {
 			made = element("div", "message quoted " + role, "");
 			made.append(element("blockquote", "", quote));
 			if (text) {
@@ -2093,7 +2171,7 @@
 		get("prompt").value = source.prompt ?? "";
 		newPromptlets = { added: [...(source.promptlets?.added ?? [])], removed: [...(source.promptlets?.removed ?? [])] };
 		showSaved();
-		quoting = { text: withQuote(message), label: "Quoting from " + source.title, from: source.id, plain: true };
+		quoting = { text: quoteOf(message), label: "Quoting from " + source.title, from: source.id, plain: true };
 		show();
 		get("message").focus();
 	}
@@ -2104,9 +2182,14 @@
 			return;
 		}
 		closeMessageMenu();
-		quoting = { text: withQuote(message), label: message.role === "user" ? "Quoting your message" : "Quoting Müllbot's reply" };
+		quoting = { text: quoteOf(message), label: message.role === "user" ? "Quoting your message" : "Quoting Müllbot's reply" };
 		showForm();
 		get("message").focus();
+	}
+
+	// A quote keeps the words of the message. A message with only a file is quoted by the file's name.
+	function quoteOf(message) {
+		return withQuote(message) || (message.file ? "Attached file: " + message.file.name : "");
 	}
 
 	function hideMore() {
@@ -2137,7 +2220,7 @@
 	function showForm() {
 		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
 		const bar = Boolean(get("voiceText").textContent);
-		const empty = !get("message").value.trim() && !quoting;
+		const empty = !get("message").value.trim() && !quoting && !attaching;
 		get("voice").hidden = !bar;
 		get("form").hidden = bar || !loggedIn;
 		get("login").hidden = bar || loggedIn;
@@ -2147,6 +2230,9 @@
 		get("quoteLabel").textContent = quoting?.label ?? "";
 		get("quoteText").textContent = quoting?.text ?? "";
 		get("message").placeholder = quoting ? "Add a note (optional)" : "Message Müllbot";
+		get("fileBox").hidden = !attaching || bar || !loggedIn;
+		get("fileName").textContent = attaching?.name ?? "";
+		get("fileSize").textContent = attaching ? fileSize(attaching.text) : "";
 	}
 
 	// Without a text, the message box comes back. "next" is what the right button does.
@@ -3150,17 +3236,45 @@
 	get("form").addEventListener("submit", (event) => {
 		event.preventDefault();
 		const text = get("message").value.trim();
-		if (!text && !quoting) {
+		if (!text && !quoting && !attaching) {
 			return;
 		}
 		// After Send to a new model, a message with no note goes as if it had been typed.
-		const sent = quoting?.plain && !text ? send(quoting.text) : send(text, quoting?.text);
+		const sent = quoting?.plain && !text ? send(quoting.text, undefined, attaching) : send(text, quoting?.text, attaching);
 		if (sent) {
 			quoting = null;
+			attaching = null;
 			get("message").value = "";
 			fitMessage();
 			ask(current);
 		}
+	});
+	get("attach").addEventListener("click", () => get("fileInput").click());
+	get("fileInput").addEventListener("change", async () => {
+		const picked = get("fileInput").files[0];
+		get("fileInput").value = "";
+		if (!picked) {
+			return;
+		}
+		if (!/\.(md|markdown)$/i.test(picked.name)) {
+			get("problem").textContent = `${picked.name} isn't a Markdown file. Pick a .md file.`;
+			get("problem").hidden = false;
+			return;
+		}
+		try {
+			attaching = { name: picked.name, text: await picked.text() };
+			get("problem").hidden = true;
+		} catch {
+			get("problem").textContent = `This browser couldn't read ${picked.name}.`;
+			get("problem").hidden = false;
+		}
+		showForm();
+		get("message").focus();
+	});
+	get("unfile").addEventListener("click", () => {
+		attaching = null;
+		showForm();
+		get("message").focus();
 	});
 	get("unquote").addEventListener("click", () => {
 		quoting = null;
@@ -3244,7 +3358,7 @@
 		const message = chatMessage();
 		closeMessageMenu();
 		try {
-			await navigator.clipboard.writeText(withQuote(message));
+			await navigator.clipboard.writeText(withFile(message));
 			showToast("Copied");
 		} catch {
 			showToast("This browser didn't let the page copy.");
