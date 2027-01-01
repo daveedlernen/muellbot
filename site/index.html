@@ -222,6 +222,10 @@
 	#setup { min-height: 100%; gap: 12px; }
 	#clockSpot { flex: 1; min-height: 140px; display: grid; place-items: center; }
 	#clockSpot { overflow: hidden; }
+	/* The time stays hidden until its font has loaded, then fades in. */
+	#clock.loading { opacity: 0; }
+	#clock { transition: opacity 0.3s; }
+	@media (prefers-reduced-motion: reduce) { #clock { transition: none; } }
 	#clock { margin: 0; white-space: nowrap; font-size: 96px; line-height: 1; font-weight: 400; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 	#controls { display: flex; flex-direction: column; gap: 8px; }
 	#controls .line { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -3293,22 +3297,55 @@
 			get("clock").textContent = text;
 		}
 	}
-	// A different font from the last one, loaded only when it's picked.
-	function pickClockFont() {
-		const others = CLOCK_FONTS.filter((font) => font !== get("clock").dataset.font);
-		const font = others[Math.floor(Math.random() * others.length)];
+	// The time is hidden until its font is ready, or for half a second at most, so it doesn't show in
+	// another font first and then jump. The next font is picked and loaded ahead, so it's usually ready.
+	let clockPick = 0;
+	let nextClockFont = null;
+	function otherFont(than) {
+		const others = CLOCK_FONTS.filter((font) => font !== than);
+		return others[Math.floor(Math.random() * others.length)];
+	}
+
+	// Adds the font's stylesheet once, then has the browser download the font itself.
+	function loadFont(font) {
 		const id = "font-" + font.replace(/ /g, "-");
-		if (!get(id)) {
-			const link = document.createElement("link");
+		let link = get(id);
+		if (!link) {
+			link = document.createElement("link");
 			link.id = id;
 			link.rel = "stylesheet";
 			link.href = "https://fonts.googleapis.com/css2?family=" + font.replace(/ /g, "+") + "&display=swap";
+			link.loaded = new Promise((done) => {
+				link.addEventListener("load", done);
+				link.addEventListener("error", done);
+			});
 			document.head.append(link);
 		}
-		get("clock").dataset.font = font;
-		get("clock").style.fontFamily = `"${font}", system-ui, sans-serif`;
-		fitClock();
-		document.fonts?.load(`96px "${font}"`, "0123456789:").then(fitClock, () => {});
+		return (link.loaded ?? Promise.resolve()).then(() => document.fonts?.load(`96px "${font}"`, "0123456789:"));
+	}
+
+	function pickClockFont() {
+		const clock = get("clock");
+		const font = nextClockFont && nextClockFont !== clock.dataset.font ? nextClockFont : otherFont(clock.dataset.font);
+		const pick = ++clockPick;
+		clock.classList.add("loading");
+		clock.dataset.font = font;
+		clock.style.fontFamily = `"${font}", system-ui, sans-serif`;
+		const ready = loadFont(font);
+		const show = () => {
+			if (pick === clockPick) {
+				fitClock();
+				clock.classList.remove("loading");
+			}
+		};
+		const shown = Promise.race([ready, new Promise((done) => setTimeout(done, 500))]);
+		shown.then(show, show);
+		// A font that comes after the half second still gets fitted.
+		ready.then(() => pick === clockPick && fitClock(), () => {});
+		// The next one loads quietly a second after this one shows.
+		nextClockFont = otherFont(font);
+		const next = nextClockFont;
+		shown.finally(() => setTimeout(() => loadFont(next).catch(() => {}), 1000));
 	}
 
 	// Some of the fonts are very wide, so the time shrinks until it fits.
