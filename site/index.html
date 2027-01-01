@@ -89,7 +89,7 @@
 	#aboutText, .message { white-space: pre-wrap; overflow-wrap: anywhere; }
 	.message { margin: 0; }
 	.user { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 18px; background: #2e2e2e; }
-	.cut { margin: -16px 0 0; font-size: 14px; color: #b8b8b8; }
+	.cut, .commit { margin: -16px 0 0; font-size: 14px; color: #b8b8b8; overflow-wrap: anywhere; }
 	#waiting { margin: 0; color: #b8b8b8; }
 	#failed p { margin: 0 0 8px; color: #ff9d94; overflow-wrap: anywhere; }
 	#failed button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
@@ -138,6 +138,7 @@
 			<div><label for="model">Model</label><select id="model" autocomplete="off"></select><button id="makeDefault" class="plain">Make default</button></div>
 			<div id="effortPart"><label for="effort">Effort</label><select id="effort" autocomplete="off"></select></div>
 			<div><label for="tokens">Max tokens</label><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="No maximum"></div>
+			<label class="tick" style="padding: 0"><input id="canEdit" type="checkbox" autocomplete="off">Can edit Müllbot</label>
 			<div><label for="saved">Saved prompt</label><select id="saved"></select></div>
 			<div>
 				<label for="prompt">System prompt</label>
@@ -220,6 +221,24 @@
 	const SAVED_TOKENS = "muellbot_max_tokens";
 	// What Max tokens starts on until a number has been used.
 	const FIRST_TOKENS = 8000;
+	// The branch that edits go to has its own page.
+	const EDITED_PAGE = "https://daveedlernen.github.io/muellbot/muellbot-edits/";
+	// How often one message can ask the model, so it can't go on forever.
+	const MOST_REQUESTS = 20;
+	// What the model can do in a chat that can edit. The Worker does the work.
+	const TOOLS = [
+		tool("list_files", "Lists the files in the repository of Müllbot, the chat app that this chat is in.", {}),
+		tool("read_file", "Returns the text of one file in Müllbot's repository.", {
+			path: "The file's path, such as site/index.html",
+		}),
+		tool("edit_file", "Replaces one piece of text in a file of Müllbot's repository and commits it to the branch muellbot-edits. "
+			+ "Read the file first. Changes in site/ are published on the branch's own page. Changes to worker/worker.js only work after the user pastes the file into Cloudflare.", {
+			path: "The file's path, such as site/index.html",
+			old_text: "The text to replace, exactly as it is in the file. It has to be in the file exactly once. Leave it empty to create a new file",
+			new_text: "The text to put there",
+			message: "The commit message: one short line that says what changed",
+		}),
+	];
 	const DOTS = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="4" r="1.75"/><circle cx="10" cy="10" r="1.75"/><circle cx="10" cy="16" r="1.75"/></svg>';
 
 	const get = (id) => document.getElementById(id);
@@ -231,9 +250,10 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, messages }. maxTokens is null
-	// without a maximum. Older chats have no modelName, effort or maxTokens. A message is { role, text, time, cut }, and cut is true when the
-	// reply reached the maximum.
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, messages }. maxTokens is null
+	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. A message is
+	// { role, text, time, cut, commits }. cut is true when the reply reached the maximum. commits is on the
+	// user's message that led to them, and a commit is { path, url, message }.
 	// The newest chat is first.
 	let screen = "chat";  // or "usage", "models", "prompts" or "edit". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
@@ -242,6 +262,7 @@
 	let whenSure = null;  // what the dialog does after a yes
 	const waiting = new Set();   // ids of chats that wait for a reply
 	const errors = {};           // why the last request of a chat failed
+	const steps = {};            // what the model is doing in a chat, when it's using a tool
 	let usage = null;            // what the Worker says about the key, or { error }
 	let allModels = null;        // every model on OpenRouter that replies with text, once it has loaded
 	let editing = null;          // the id of the prompt in the form, or null for a new one
@@ -290,6 +311,30 @@
 		chat.messages.push({ role, text, time: Date.now(), cut });
 		save(chats);
 		return true;
+	}
+
+	// Adds it to the last message, which is the user's until the reply comes.
+	function addCommit(id, commit) {
+		const chats = load();
+		const message = chats.find((chat) => chat.id === id)?.messages.at(-1);
+		if (message) {
+			message.commits = [...(message.commits ?? []), commit];
+			save(chats);
+		}
+	}
+
+	function tool(name, description, fields) {
+		const properties = Object.fromEntries(Object.entries(fields).map(([field, description]) => [field, { type: "string", description }]));
+		return { type: "function", function: { name, description, parameters: { type: "object", properties, required: Object.keys(fields) } } };
+	}
+
+	function link(className, text, linkText, url) {
+		const made = element("p", className, text);
+		const a = element("a", "", linkText);
+		a.href = url;
+		a.target = "_blank";
+		made.append(a);
+		return made;
 	}
 
 	function element(tag, className, text) {
@@ -438,11 +483,14 @@
 			field.dataset.chat = chat.id;
 			field.value = chat.maxTokens ?? "";
 		}
-		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, cut }) => [
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, cut, commits }, i, messages) => [
 			element("p", "message " + role, text),
+			...(commits ?? []).map(({ path, url }) => link("commit", `Edited ${path}. `, "See the commit", url)),
 			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
+			...(role === "assistant" && messages[i - 1]?.commits ? [link("commit", "", "Open the edited page", EDITED_PAGE)] : []),
 		]));
 		get("waiting").hidden = !waiting.has(chat.id);
+		get("waiting").textContent = steps[chat.id] ?? "Waiting for the reply…";
 		// Also when the page was closed before the reply came.
 		const failed = !waiting.has(chat.id) && chat.messages.at(-1).role === "user";
 		get("failed").hidden = !failed;
@@ -703,6 +751,7 @@
 			get("model").value = loadDefault().id;
 			showEfforts();
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
+			get("canEdit").checked = false;
 			get("prompt").value = "";
 		}
 		show();
@@ -733,6 +782,7 @@
 		}
 		const { text, cut, error } = await request(chat);
 		waiting.delete(id);
+		delete steps[id];
 		if (error) {
 			errors[id] = error;
 		} else {
@@ -748,7 +798,42 @@
 		loadUsage();
 	}
 
-	async function request({ model, effort, prompt, maxTokens, messages }) {
+	// Asks the model, and again after each time it used tools, until it replies with text.
+	async function request(chat) {
+		const work = [];   // the model's tool calls and their results, which aren't saved
+		for (let i = 0; i < MOST_REQUESTS; i++) {
+			const { message, cut, error } = await askModel(chat, work);
+			if (error) {
+				return { error };
+			}
+			const calls = chat.canEdit ? message.tool_calls ?? [] : [];
+			if (cut && (calls.length || (chat.canEdit && !message.content))) {
+				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
+			}
+			if (!calls.length) {
+				return message.content ? { text: message.content, cut }
+					: { error: cut ? "The model used the whole reply length on thinking." : "The model sent back no text (status 200)." };
+			}
+			// Some models need their reasoning back to go on after a tool.
+			const { content, tool_calls, reasoning_details } = message;
+			work.push({ role: "assistant", content, tool_calls, reasoning_details });
+			for (const call of calls) {
+				// Deleting the chat stops the work.
+				if (!load().some(({ id }) => id === chat.id)) {
+					return { error: "This chat was deleted." };
+				}
+				const { result, error } = await useTool(chat.id, call.function);
+				if (error) {
+					return { error };
+				}
+				work.push({ role: "tool", tool_call_id: call.id, content: result });
+			}
+			showStep(chat.id);
+		}
+		return { error: `The model stopped after ${MOST_REQUESTS} requests without finishing. Edits it made before that are on the branch.` };
+	}
+
+	async function askModel({ model, effort, prompt, maxTokens, canEdit, messages }, work) {
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
 				method: "POST",
@@ -757,9 +842,11 @@
 					model,
 					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
 					...(maxTokens ? { max_tokens: maxTokens } : {}),
+					...(canEdit ? { tools: TOOLS } : {}),
 					messages: [
 						...(prompt ? [{ role: "system", content: prompt }] : []),
-						...messages.map(({ role, text }) => ({ role, content: text })),
+						...messages.map(({ role, text, commits }) => ({ role, content: text + commitNote(commits) })),
+						...work,
 					],
 				}),
 			});
@@ -768,17 +855,82 @@
 				// The password was changed in the Worker, so the page asks for the login again.
 				localStorage.removeItem(SAVED_PASSWORD);
 			}
-			const text = body.choices?.[0]?.message?.content;
-			const cut = body.choices?.[0]?.finish_reason === "length" || undefined;
-			if (reply.ok && text) {
-				return { text, cut };
-			}
-			if (reply.ok && cut) {
-				return { error: "The model used the whole reply length on thinking." };
+			const choice = body.choices?.[0];
+			if (reply.ok && choice?.message) {
+				return { message: choice.message, cut: choice.finish_reason === "length" || undefined };
 			}
 			return { error: body.worker || body.error?.message || `The model sent back no text (status ${reply.status}).` };
 		} catch {
 			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	// Tells the model in later requests what it has already changed.
+	function commitNote(commits) {
+		return commits ? "\n\n[Added by Müllbot: you made these commits after this message: "
+			+ commits.map(({ path, message }) => `${path} (${message})`).join(", ") + "]" : "";
+	}
+
+	// Returns { result } for the model, or { error } when the work can't go on.
+	async function useTool(id, { name, arguments: json }) {
+		let input;
+		try {
+			input = JSON.parse(json || "{}") ?? {};
+		} catch {
+			return { result: "The arguments aren't valid JSON." };
+		}
+		const { path, old_text, new_text, message } = input;
+		switch (name) {
+			case "list_files": {
+				showStep(id, "Listing the files…");
+				const { body, error } = await askWorker("/files");
+				return error ? { error } : { result: body.refused ?? body.files.join("\n") };
+			}
+			case "read_file": {
+				showStep(id, `Reading ${path}…`);
+				const { body, error } = await askWorker("/file?path=" + encodeURIComponent(path));
+				return error ? { error } : { result: body.refused ?? body.text };
+			}
+			case "edit_file": {
+				showStep(id, `Editing ${path}…`);
+				const { body, error } = await askWorker("/edit", { path, old: old_text, new: new_text, message });
+				if (error || body.refused) {
+					return error ? { error } : { result: body.refused };
+				}
+				try {
+					addCommit(id, { ...body.commit, message: message || "Edit " + path });
+				} catch {
+					return { error: `${path} was edited, but this browser has no room left to save that. Delete a chat and try again.` };
+				}
+				showStep(id);
+				return { result: "Committed." };
+			}
+			default:
+				return { result: `There's no tool ${name}.` };
+		}
+	}
+
+	async function askWorker(path, data) {
+		try {
+			const reply = await fetch(WORKER + path, {
+				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				...(data ? { method: "POST", body: JSON.stringify(data) } : {}),
+			});
+			const body = await reply.json();
+			if (reply.status === 401) {
+				localStorage.removeItem(SAVED_PASSWORD);
+			}
+			return reply.ok ? { body }
+				: { error: reply.status === 404 ? "The Worker can't edit Müllbot yet. It needs the new worker.js." : body.worker };
+		} catch {
+			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	function showStep(id, text) {
+		steps[id] = text;
+		if (screen === "chat" && current === id) {
+			show();
 		}
 	}
 
@@ -792,9 +944,10 @@
 	function markdown(chat) {
 		const { model, prompt, messages } = chat;
 		let turn = 0;
-		const turns = messages.map(({ role, text, time }) => {
+		const turns = messages.map(({ role, text, time, commits }) => {
 			turn += role === "user" ? 1 : 0;
-			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${text}`;
+			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${text}`
+				+ (commits ?? []).map(({ path, url }) => `\n\nEdited ${path}: ${url}`).join("");
 		});
 		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
 		return ["# System Prompt", prompt || "None", "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
@@ -995,6 +1148,7 @@
 					effort: get("effort").value || undefined,
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
+					canEdit: get("canEdit").checked || undefined,
 					messages: [{ role: "user", text, time: Date.now() }],
 				}, ...load()]);
 				current = id;
