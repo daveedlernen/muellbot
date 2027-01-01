@@ -268,7 +268,7 @@
 	const SAVED_SCALE_USAGE = "muellbot_scale_usage";
 	// OpenRouter only takes speech requests while at least this much is left on the key.
 	const VOICE_RESERVE = 0.5;
-	// Each chat shows one of these under the message box. New chats take them in turn.
+	// Each chat shows one of these under the message box, picked at random when the chat starts.
 	const LINES = [
 		"AI frequently produces slop.",
 		"Don't forget to touch grass.",
@@ -402,10 +402,11 @@
 		return sum % LINES.length;
 	}
 
-	// The line the next new chat gets: the one after the newest chat's.
-	function nextLine() {
-		const newest = load()[0];
-		return newest ? (lineOf(newest) + 1) % LINES.length : 0;
+	// The line the new chat screen shows, which the chat keeps once its first message is sent.
+	let newLine = randomLine();
+
+	function randomLine() {
+		return Math.floor(Math.random() * LINES.length);
 	}
 
 	// Returns false when the chat has been deleted.
@@ -577,7 +578,7 @@
 		showPrompts();
 		showSaved();
 		get("send").disabled = get("talk").disabled = waiting.has(current);
-		get("line").textContent = LINES[chat ? lineOf(chat) : nextLine()];
+		get("line").textContent = LINES[chat ? lineOf(chat) : newLine];
 		showForm();
 		if (screen !== "chat" || !chat) {
 			return;
@@ -880,6 +881,7 @@
 		get("message").value = "";
 		fitMessage();
 		if (!id) {
+			newLine = randomLine();
 			showModels();
 			get("model").value = loadDefault().id;
 			showEfforts();
@@ -906,7 +908,8 @@
 		try {
 			if (!current || !addMessage(current, "user", text)) {
 				const id = crypto.randomUUID();
-				const line = nextLine();
+				const line = newLine;
+				newLine = randomLine();
 				save([{
 					id,
 					line,
