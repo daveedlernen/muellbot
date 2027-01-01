@@ -57,9 +57,9 @@
 	main { flex: 1; overflow-y: auto; padding: 20px 16px; }
 	main > div, #edit { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 	label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
-	select, #tokens, #chatTokens, #prompt, #name, #text, #search { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
-	select, #tokens, #chatTokens, #name, #search { height: 48px; padding: 0 12px; }
-	#prompt, #text { display: block; padding: 12px; resize: vertical; }
+	select, #tokens, #chatTokens, #prompt, #name, #text, #search, #newPromptlet, #promptletTitle, #promptletText, #chooserSearch { width: 100%; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	select, #tokens, #chatTokens, #name, #search, #newPromptlet, #promptletTitle { height: 48px; padding: 0 12px; }
+	#prompt, #text, #promptletText { display: block; padding: 12px; resize: vertical; }
 	#keep, #makeDefault { margin-top: 8px; }
 	button.plain { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
 	button.main { height: 44px; padding: 0 16px; background: #ededed; color: #141414; font-weight: 600; }
@@ -218,6 +218,56 @@
 	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
 	#from { display: block; margin-top: 8px; }
+
+	/* Prompts in the sidebar opens to System prompts and Promptlets. */
+	#more #promptsToggle { display: flex; align-items: center; gap: 4px; }
+	#promptsToggle svg { flex: none; color: #b8b8b8; }
+	#promptsToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+	#more .sub { padding-left: 28px; }
+	#promptletCount { float: right; font-weight: 400; color: #b8b8b8; }
+
+	/* Promptlets: the list, a promptlet's page, the tags in a chat and the list that + opens. */
+	.switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: #3a3a3a; }
+	.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #9a9a9a; }
+	[aria-checked="true"] > .switch { background: #ededed; }
+	[aria-checked="true"] > .switch::after { left: 21px; background: #141414; }
+	.toggle { flex: 1; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 14px; text-align: left; color: #b8b8b8; }
+	.toggle[aria-checked="true"] { color: #ededed; }
+	.toggle > span:first-child { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	.toggle small { font-size: 13px; color: #b8b8b8; }
+	#promptletList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+	#promptletList li { border: 1px solid #333; border-radius: 12px; background: #1c1c1c; }
+	#promptletList .row { align-items: center; }
+	#promptletsOn { font-weight: 600; margin-top: -16px; }
+	#promptlets form > div { display: flex; gap: 8px; }
+	#promptlets form button { flex: none; height: 48px; }
+	#promptlet .note { margin-top: 6px; }
+	#promptletOn { flex: 1; border: 1px solid #333; background: #1c1c1c; }
+	#promptletDelete { height: auto; }
+	.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+	.tags > svg { flex: none; color: #b8b8b8; }
+	.tag { height: 28px; padding: 0 10px; border: 1px solid #484848; border-radius: 14px; background: #242424; color: #ededed; font-size: 13px; white-space: nowrap; }
+	.tag.more { display: none; }
+	.plus { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 1px dashed #6a6a6a; border-radius: 14px; }
+	.plus[aria-expanded="true"] { background: #3a3a3a; }
+	#chooserShade { position: fixed; inset: 0; z-index: 4; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	#chooser { position: fixed; z-index: 5; width: 360px; max-height: min(480px, calc(100dvh - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+	#chooserHandle, #chooserTitle { display: none; }
+	#chooserSearch { height: 44px; padding: 0 12px; }
+	#chooserList { flex: 1; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+	#chooserList .heading { margin: 8px 6px 2px; }
+	#chooserList .toggle { width: 100%; min-height: 44px; padding: 6px 6px; }
+	#chooser .note, #chooserProblem { margin: 0 6px; }
+	#chooser button.inline { align-self: flex-start; height: 40px; margin: 0 6px; font-size: 14px; }
+	@media (max-width: 799px) {
+		.tags.compact .tag.extra { display: none; }
+		.tags.compact .tag.more { display: inline-block; }
+		#chooser { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 85dvh; padding: 10px 16px 28px; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+		#chooserHandle { display: block; width: 40px; height: 4px; margin: 0 auto 4px; border-radius: 2px; background: #5a5a5a; }
+		#chooserTitle { display: block; margin: 0; font-size: 17px; font-weight: 600; }
+		#chooserList { margin: 0 -16px; padding: 0 10px; }
+		#chooserList .toggle { min-height: 52px; }
+	}
 	/* A long-press opens the menu in place of the phone's own text selection. */
 	@media (hover: none) {
 		.message { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -255,7 +305,11 @@
 	<div id="selectedActions"><button id="exportSelected"></button><button id="deleteSelected" class="delete"></button></div>
 	<div id="more">
 		<button id="openModels">Models</button>
-		<button id="openPrompts">Saved prompts</button>
+		<button id="promptsToggle" aria-expanded="false" aria-controls="promptsGroup">Prompts<svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+		<div id="promptsGroup" hidden>
+			<button id="openPrompts" class="sub">System prompts</button>
+			<button id="openPromptlets" class="sub">Promptlets <span id="promptletCount"></span></button>
+		</div>
 		<button id="openUsage">Key usage</button>
 		<button id="openSettings">Settings</button>
 	</div>
@@ -275,6 +329,7 @@
 				<div>
 					<span id="pinModel"></span>
 					<span id="pinPrompt"></span>
+					<div id="pinTags" class="tags compact"></div>
 					<label>Max tokens <input id="pinTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
 				</div>
 				<button id="fold" class="arrow" aria-label="Fold the chat's settings" aria-expanded="true"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 14l6-6 6 6"/></svg></button>
@@ -295,12 +350,14 @@
 			<div>
 				<label for="prompt">System prompt</label>
 				<textarea id="prompt" rows="6" placeholder="Optional. Tell the model how to act in this chat."></textarea>
+				<div id="newTags" class="tags compact"></div>
 				<button id="keep" class="plain">Save this prompt</button>
 			</div>
 		</div>
 		<div id="chat">
 			<div id="about">
 				<div id="aboutText"></div>
+				<div id="chatTags" class="tags compact"></div>
 				<label>Max tokens <input id="chatTokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None"></label>
 			</div>
 			<div id="messages" style="display: contents"></div>
@@ -331,6 +388,30 @@
 			</div>
 		</div>
 		<div id="prompts"></div>
+		<div id="promptlets">
+			<p class="note">The ones that are on get added to every chat. Tap one to turn it on or off everywhere. In a chat, the + after its tags adds or removes them for that chat only.</p>
+			<p id="promptletsOn" class="note"></p>
+			<p id="promptletsProblem" class="problem" role="alert" hidden></p>
+			<ul id="promptletList"></ul>
+			<form id="addPromptlet">
+				<label for="newPromptlet">New promptlet</label>
+				<div><input id="newPromptlet" autocomplete="off" placeholder="A short title, like No caveats"><button class="main">Add</button></div>
+			</form>
+		</div>
+		<div id="promptlet">
+			<div>
+				<label for="promptletTitle">Title</label>
+				<input id="promptletTitle" autocomplete="off">
+				<p class="note">This is all the list and the tags show.</p>
+			</div>
+			<div>
+				<label for="promptletText">What it means</label>
+				<textarea id="promptletText" rows="10" placeholder="Describe what this means, in as much detail as you like."></textarea>
+				<p class="note">The model reads this under the title. It can be several paragraphs. Changes save as you type.</p>
+			</div>
+			<p id="promptletProblem" class="problem" role="alert" hidden></p>
+			<div class="buttons"><button id="promptletOn" class="toggle" role="switch" aria-checked="false"><span>Enabled</span><span class="switch" aria-hidden="true"></span></button><button id="promptletDelete" class="plain delete">Delete</button></div>
+		</div>
 		<div id="settings">
 			<div class="group">
 				<h2 class="heading">Reading aloud</h2>
@@ -431,6 +512,16 @@
 	<p id="pickerNote" class="note">A new chat opens with this message ready to go. You can add a note first.</p>
 </div>
 <div id="toast" role="status" hidden></div>
+<button id="chooserShade" aria-label="Close the promptlets" hidden></button>
+<div id="chooser" role="dialog" aria-labelledby="chooserTitle" hidden>
+	<span id="chooserHandle" aria-hidden="true"></span>
+	<h2 id="chooserTitle">Promptlets in this chat</h2>
+	<p id="chooserNote" class="note"></p>
+	<p id="chooserProblem" class="problem" role="alert" hidden></p>
+	<input id="chooserSearch" type="search" autocomplete="off" placeholder="Search promptlets" aria-label="Search promptlets">
+	<div id="chooserList"></div>
+	<button id="chooserAll" class="inline">Change them for every chat</button>
+</div>
 
 <dialog id="confirm" aria-labelledby="question">
 	<p id="question"></p>
@@ -458,6 +549,10 @@
 	const SAVED_PASSWORD = "muellbot_password";
 	const SAVED_CHATS = "muellbot_chats";
 	const SAVED_PROMPTS = "muellbot_prompts";
+	// Promptlets are { id, title, text, on }, in the order the list shows them. on is whether they're in every chat.
+	const SAVED_PROMPTLETS = "muellbot_promptlets";
+	// The most a chat takes. The list itself can hold any number.
+	const MOST_PROMPTLETS = 15;
 	const SAVED_MODELS = "muellbot_models";
 	const SAVED_DEFAULT = "muellbot_default_model";
 	const SAVED_TOKENS = "muellbot_max_tokens";
@@ -559,7 +654,8 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, from, messages }. maxTokens is null
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, from, promptlets, messages }. promptlets is
+	// { added, removed }: the ids of promptlets the chat gets besides the menu's, and of the menu's it doesn't. maxTokens is null
 	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. from is the id of the chat
 	// a message was sent from with Send to a new model. A message is
 	// { role, text, time, cut, commits, cost, tokens, quote }. quote is the text of a quoted message, which goes
@@ -596,6 +692,12 @@
 	let menuOpened = 0;          // when the menu opened, so the click that ends a long-press doesn't close it
 	let pressing = null;         // the long-press that's going on, as { timer, x, y }
 	let toastTimer = null;
+	let promptsOpen = false;     // true when Prompts in the sidebar shows System prompts and Promptlets
+	let promptletOf = null;      // the id of the promptlet whose page is open
+	let promptletMenu = null;    // the id of the promptlet whose three dots are open
+	// What the new chat screen changes from the menu's promptlets: { added, removed }, both lists of ids.
+	let newPromptlets = { added: [], removed: [] };
+	let chooserOpen = false;     // true when the list that + opens is showing
 
 	// Always read from the browser, because another tab can change the chats too.
 	function load() {
@@ -804,8 +906,10 @@
 			chat: chat ? chat.title : "New chat",
 			usage: "Key usage",
 			models: "Models",
-			prompts: "Saved prompts",
-			edit: editing ? "Edit prompt" : "New prompt",
+			prompts: "System prompts",
+			edit: editing ? "Edit system prompt" : "New system prompt",
+			promptlets: "Promptlets",
+			promptlet: loadPromptlets().find(({ id }) => id === promptletOf)?.title || "Promptlet",
 			settings: "Settings",
 			speakers: "Voice model",
 			voices: "Voice",
@@ -813,10 +917,10 @@
 		}[screen];
 		get("setup").hidden = screen !== "chat" || Boolean(chat);
 		get("chat").hidden = screen !== "chat" || !chat;
-		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage"]) {
+		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage", "promptlets", "promptlet"]) {
 			get(name).hidden = screen !== name;
 		}
-		const backTo = { speakers: "settings", voices: "settings", modelPage: "models" }[screen];
+		const backTo = { speakers: "settings", voices: "settings", modelPage: "models", promptlet: "promptlets" }[screen];
 		get("back2").hidden = !backTo;
 		get("back2").dataset.to = backTo ?? "";
 		get("menu").style.visibility = backTo ? "hidden" : "";
@@ -824,15 +928,23 @@
 		document.querySelector("footer").hidden = screen !== "chat";
 		get("openModels").className = screen === "models" || screen === "modelPage" ? "current" : "";
 		get("openSettings").className = ["settings", "speakers", "voices"].includes(screen) ? "current" : "";
-		get("openPrompts").className = screen === "prompts" || screen === "edit" ? "current" : "";
+		get("openPrompts").className = "sub" + (screen === "prompts" || screen === "edit" ? " current" : "");
+		get("openPromptlets").className = "sub" + (screen === "promptlets" || screen === "promptlet" ? " current" : "");
+		get("promptsGroup").hidden = !promptsOpen;
+		get("promptsToggle").setAttribute("aria-expanded", String(promptsOpen));
+		get("promptletCount").textContent = loadPromptlets().filter(({ on }) => on).length + " on";
 		get("openUsage").className = screen === "usage" ? "current" : "";
 		showUsage();
 		showModels();
 		showPrompts();
+		showPromptlets();
 		showSaved();
+		showTags(get("newTags"), newPromptlets);
 		showSettings();
 		showModelPage();
+		showPromptletPage();
 		showPinned();
+		showChooser();
 		get("send").disabled = get("talk").disabled = waiting.has(current);
 		get("line").textContent = LINES[chat ? lineOf(chat) : newLine];
 		showForm();
@@ -840,6 +952,7 @@
 			return;
 		}
 		get("aboutText").replaceChildren(element("b", "", modelName(chat) + effortText(chat.effort)), chat.prompt || "No system prompt");
+		showTags(get("chatTags"), chat.promptlets);
 		const source = chat.from && chats.find(({ id }) => id === chat.from);
 		if (source) {
 			const from = element("span", "", "Started from ");
@@ -1045,7 +1158,12 @@
 		stopVoice();
 		closePanel();
 		closeMessageMenu();
+		closeChooser();
 		screen = name;
+		promptsOpen ||= ["prompts", "edit", "promptlets", "promptlet"].includes(name);
+		if (!["promptlets", "promptlet"].includes(name)) {
+			promptletMenu = null;
+		}
 		menu = null;
 		closeSidebar();
 		show();
@@ -1150,6 +1268,296 @@
 		get("keep").hidden = !text || Boolean(picked);
 	}
 
+	function loadPromptlets() {
+		return JSON.parse(localStorage.getItem(SAVED_PROMPTLETS) ?? "[]");
+	}
+
+	function savePromptlets(promptlets) {
+		localStorage.setItem(SAVED_PROMPTLETS, JSON.stringify(promptlets));
+	}
+
+	// The promptlets a chat gets, in list order: the ones on in the menu, less the ones the chat removed,
+	// and the ones the chat added. changes is the chat's { added, removed }, or nothing for the menu's.
+	function activePromptlets(changes) {
+		const added = new Set(changes?.added ?? []);
+		const removed = new Set(changes?.removed ?? []);
+		return loadPromptlets().filter(({ id, on }) => added.has(id) || (on && !removed.has(id))).slice(0, MOST_PROMPTLETS);
+	}
+
+	// What the model reads after the system prompt: each promptlet's title as a heading, then what it means.
+	function promptletsPart(changes) {
+		return activePromptlets(changes).map(({ title, text }) => `## ${title || "Untitled"}` + (text.trim() ? "\n\n" + text.trim() : "")).join("\n\n");
+	}
+
+	function systemPrompt(chat) {
+		return [chat.prompt, promptletsPart(chat.promptlets)].filter(Boolean).join("\n\n");
+	}
+
+	function promptletsText(number, before = "") {
+		return number ? before + (number === 1 ? "1 promptlet" : number + " promptlets") : "";
+	}
+
+	// The tags under a system prompt, and the + that opens the list. changes is the chat's, or the new chat screen's.
+	function showTags(place, changes) {
+		const all = loadPromptlets();
+		place.hidden = !all.length;
+		if (!all.length) {
+			return;
+		}
+		const active = activePromptlets(changes);
+		const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+		icon.setAttribute("aria-hidden", "true");
+		icon.setAttribute("width", "16");
+		icon.setAttribute("height", "16");
+		icon.setAttribute("viewBox", "0 0 22 22");
+		icon.innerHTML = '<rect x="2" y="4" width="18" height="6" rx="3"/><circle cx="15" cy="7" r="1.5"/><rect x="2" y="12" width="18" height="6" rx="3"/><circle cx="7" cy="15" r="1.5"/>';
+		const tags = active.map(({ title }, i) => button("tag" + (i >= 2 ? " extra" : ""), title || "Untitled", (event) => openChooser(event.currentTarget)));
+		if (active.length > 2) {
+			tags.push(button("tag more", `+${active.length - 2} more`, (event) => openChooser(event.currentTarget)));
+		}
+		const plus = button("plus", "", (event) => openChooser(event.currentTarget));
+		plus.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg>';
+		plus.setAttribute("aria-label", "Add or remove promptlets in this chat");
+		plus.setAttribute("aria-expanded", String(chooserOpen));
+		place.replaceChildren(icon, ...tags, plus);
+	}
+
+	// The list of promptlets in the menu.
+	function showPromptlets() {
+		const promptlets = loadPromptlets();
+		const on = promptlets.filter(({ on }) => on).length;
+		get("promptletsOn").textContent = `${on} on · a chat takes ${MOST_PROMPTLETS} at most`;
+		get("promptletList").replaceChildren(...promptlets.map((promptlet) => {
+			const item = document.createElement("li");
+			item.addEventListener("contextmenu", (event) => {
+				event.preventDefault();
+				promptletMenu = promptlet.id;
+				showPromptlets();
+			});
+			const row = element("div", "row", "");
+			const toggle = switchButton(promptlet.title || "Untitled", "", promptlet.on, () => turnOn(promptlet.id, !promptlet.on));
+			const dots = button("dots", "", () => {
+				promptletMenu = promptletMenu === promptlet.id ? null : promptlet.id;
+				showPromptlets();
+				get("promptletList").querySelector(`[data-dots="${promptlet.id}"]`)?.focus();
+			});
+			dots.innerHTML = DOTS;
+			dots.dataset.dots = promptlet.id;
+			dots.setAttribute("aria-label", "Options for " + (promptlet.title || "Untitled"));
+			dots.setAttribute("aria-expanded", String(promptletMenu === promptlet.id));
+			row.append(toggle, dots);
+			item.append(row);
+			if (promptletMenu === promptlet.id) {
+				const options = element("div", "menu", "");
+				options.append(
+					button("", "Edit", () => openPromptlet(promptlet.id)),
+					button("delete", "Delete", () => deletePromptlet(promptlet.id)),
+				);
+				item.append(options);
+			}
+			return item;
+		}));
+	}
+
+	function switchButton(text, small, on, onClick) {
+		const made = button("toggle", "", onClick);
+		made.setAttribute("role", "switch");
+		made.setAttribute("aria-checked", String(on));
+		const words = element("span", "", "");
+		words.append(element("span", "", text));
+		if (small) {
+			words.append(element("small", "", small));
+		}
+		const track = element("span", "switch", "");
+		track.setAttribute("aria-hidden", "true");
+		made.append(words, track);
+		return made;
+	}
+
+	// Turns a promptlet on or off in the menu, which is every chat. Returns false when it can't.
+	function turnOn(id, on) {
+		const promptlets = loadPromptlets();
+		const promptlet = promptlets.find((promptlet) => promptlet.id === id);
+		const problem = get(screen === "promptlet" ? "promptletProblem" : "promptletsProblem");
+		problem.hidden = true;
+		if (!promptlet) {
+			return false;
+		}
+		if (on && promptlets.filter(({ on }) => on).length >= MOST_PROMPTLETS) {
+			problem.textContent = `${MOST_PROMPTLETS} are on, which is the most a chat takes. Turn one off first.`;
+			problem.hidden = false;
+			return false;
+		}
+		promptlet.on = on;
+		if (!storePromptlets(promptlets, problem)) {
+			return false;
+		}
+		show();
+		return true;
+	}
+
+	function storePromptlets(promptlets, problem) {
+		try {
+			savePromptlets(promptlets);
+			return true;
+		} catch {
+			problem.textContent = "This browser has no room left to save the promptlets. Delete a chat and try again.";
+			problem.hidden = false;
+			return false;
+		}
+	}
+
+	function openPromptlet(id) {
+		const promptlet = loadPromptlets().find((promptlet) => promptlet.id === id);
+		if (!promptlet) {
+			return;
+		}
+		promptletOf = id;
+		promptletMenu = null;
+		get("promptletTitle").value = promptlet.title;
+		get("promptletText").value = promptlet.text;
+		get("promptletProblem").hidden = true;
+		goTo("promptlet");
+	}
+
+	function showPromptletPage() {
+		const promptlet = loadPromptlets().find(({ id }) => id === promptletOf);
+		if (screen === "promptlet" && !promptlet) {
+			// Deleted in another tab.
+			screen = "promptlets";
+			return show();
+		}
+		get("promptletOn").setAttribute("aria-checked", String(Boolean(promptlet?.on)));
+	}
+
+	function savePromptletPage() {
+		const promptlets = loadPromptlets();
+		const promptlet = promptlets.find(({ id }) => id === promptletOf);
+		if (!promptlet) {
+			return;
+		}
+		promptlet.title = get("promptletTitle").value.trim();
+		promptlet.text = get("promptletText").value;
+		get("promptletProblem").hidden = true;
+		if (storePromptlets(promptlets, get("promptletProblem"))) {
+			get("title").textContent = promptlet.title || "Promptlet";
+			showList(load());
+		}
+	}
+
+	function deletePromptlet(id) {
+		const promptlet = loadPromptlets().find((promptlet) => promptlet.id === id);
+		if (!promptlet) {
+			return;
+		}
+		confirm(`Delete the promptlet ${promptlet.title || "Untitled"}? Chats that use it stop getting it.`, "Delete", () => {
+			storePromptlets(loadPromptlets().filter((promptlet) => promptlet.id !== id), get("promptletsProblem"));
+			promptletMenu = null;
+			if (screen === "promptlet") {
+				goTo("promptlets");
+			} else {
+				show();
+			}
+		});
+	}
+
+	// The list that the tags and + open: this chat's promptlets, then the rest, each with a switch.
+	function openChooser(from) {
+		chooserOpen = true;
+		get("chooserSearch").value = "";
+		get("chooserProblem").hidden = true;
+		const chooser = get("chooser");
+		chooser.hidden = false;
+		showChooser();
+		const wide = matchMedia("(min-width: 800px)").matches;
+		get("chooserShade").hidden = wide;
+		if (wide && from) {
+			const box = from.getBoundingClientRect();
+			const width = chooser.offsetWidth;
+			chooser.style.left = Math.max(8, Math.min(box.left, innerWidth - width - 8)) + "px";
+			const below = box.bottom + 8;
+			chooser.style.top = (below + chooser.offsetHeight < innerHeight - 8 ? below : Math.max(8, box.top - 8 - chooser.offsetHeight)) + "px";
+		}
+		for (const plus of document.querySelectorAll(".plus")) {
+			plus.setAttribute("aria-expanded", "true");
+		}
+		(wide ? get("chooserSearch") : get("chooserList").querySelector("button"))?.focus({ preventScroll: true });
+	}
+
+	function closeChooser() {
+		if (!chooserOpen) {
+			return;
+		}
+		chooserOpen = false;
+		get("chooser").hidden = true;
+		get("chooserShade").hidden = true;
+		for (const plus of document.querySelectorAll(".plus")) {
+			plus.setAttribute("aria-expanded", "false");
+		}
+	}
+
+	// The open chat's { added, removed }, or the new chat screen's.
+	function chooserChanges() {
+		return current ? load().find(({ id }) => id === current)?.promptlets : newPromptlets;
+	}
+
+	function showChooser() {
+		if (!chooserOpen) {
+			return;
+		}
+		const all = loadPromptlets();
+		const active = activePromptlets(chooserChanges());
+		const here = new Set(active.map(({ id }) => id));
+		const search = get("chooserSearch").value.trim().toLowerCase();
+		const fits = ({ title }) => !search || (title || "Untitled").toLowerCase().includes(search);
+		get("chooserNote").textContent = `${active.length} of ${MOST_PROMPTLETS} on. Switch one on to add it, off to remove it. Only this chat changes.`;
+		const section = (name, promptlets) => promptlets.length ? [element("h2", "heading", name), ...promptlets.map((promptlet) =>
+			switchButton(promptlet.title || "Untitled", here.has(promptlet.id) ? "" : promptlet.on ? "On in the menu, removed here" : "Off in the menu",
+				here.has(promptlet.id), () => changeInChat(promptlet.id, !here.has(promptlet.id))))] : [];
+		const list = [...section("In this chat", active.filter(fits)), ...section("Add", all.filter((promptlet) => !here.has(promptlet.id) && fits(promptlet)))];
+		get("chooserList").replaceChildren(...(list.length ? list : [element("p", "note", all.length ? "No promptlet has that in its title." : "There are no promptlets yet.")]));
+	}
+
+	// Adds a promptlet to the open chat, or to the new chat screen, or removes it.
+	function changeInChat(id, on) {
+		get("chooserProblem").hidden = true;
+		if (on && activePromptlets(chooserChanges()).length >= MOST_PROMPTLETS) {
+			get("chooserProblem").textContent = `This chat has ${MOST_PROMPTLETS}, which is the most it takes. Switch one off first.`;
+			get("chooserProblem").hidden = false;
+			return;
+		}
+		const chats = load();
+		const chat = current && chats.find(({ id }) => id === current);
+		const changes = current ? { added: [...(chat?.promptlets?.added ?? [])], removed: [...(chat?.promptlets?.removed ?? [])] } : newPromptlets;
+		const menuOn = loadPromptlets().find((promptlet) => promptlet.id === id)?.on;
+		changes.added = changes.added.filter((other) => other !== id);
+		changes.removed = changes.removed.filter((other) => other !== id);
+		if (on && !menuOn) {
+			changes.added.push(id);
+		} else if (!on && menuOn) {
+			changes.removed.push(id);
+		}
+		if (current) {
+			if (!chat) {
+				return closeChooser();
+			}
+			chat.promptlets = changes;
+			try {
+				save(chats);
+			} catch {
+				get("chooserProblem").textContent = "This browser has no room left to save that. Delete a chat and try again.";
+				get("chooserProblem").hidden = false;
+				return;
+			}
+		}
+		const place = document.activeElement?.closest?.("#chooserList") ? [...get("chooserList").querySelectorAll("button")].indexOf(document.activeElement) : -1;
+		show();
+		showChooser();
+		if (place >= 0) {
+			get("chooserList").querySelectorAll("button")[place]?.focus({ preventScroll: true });
+		}
+	}
+
 	function edit(prompt, text, from) {
 		editing = prompt ? prompt.id : null;
 		cameFrom = from;
@@ -1179,7 +1587,9 @@
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("canEdit").checked = false;
 			get("prompt").value = "";
+			newPromptlets = { added: [], removed: [] };
 		}
+		closeChooser();
 		show();
 	}
 
@@ -1211,6 +1621,7 @@
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
 					canEdit: get("canEdit").checked || undefined,
+					...(newPromptlets.added.length || newPromptlets.removed.length ? { promptlets: newPromptlets } : {}),
 					from: quoting?.from,
 					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}) }],
 				}, ...load()]);
@@ -1298,7 +1709,9 @@
 		return { error: `The model stopped after ${MOST_REQUESTS} requests without finishing. Edits it made before that are on the branch.` };
 	}
 
-	async function askModel({ model, effort, prompt, maxTokens, canEdit, messages }, work) {
+	async function askModel(chat, work) {
+		const { model, effort, maxTokens, canEdit, messages } = chat;
+		const system = systemPrompt(chat);
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
 				method: "POST",
@@ -1309,7 +1722,7 @@
 					...(maxTokens ? { max_tokens: maxTokens } : {}),
 					...(canEdit ? { tools: TOOLS } : {}),
 					messages: [
-						...(prompt ? [{ role: "system", content: prompt }] : []),
+						...(system ? [{ role: "system", content: system }] : []),
 						...messages.map((message) => ({ role: message.role, content: withQuote(message) + commitNote(message.commits) })),
 						...work,
 					],
@@ -1419,7 +1832,8 @@
 				+ (commits ?? []).map(({ path, url }) => `\n\nEdited ${path}: ${url}`).join("");
 		});
 		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
-		return ["# System Prompt", prompt || "None", "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
+		const promptlets = promptletsPart(chat.promptlets);
+		return ["# System Prompt", prompt || "None", ...(promptlets ? ["# Promptlets", promptlets.replace(/^## /gm, "### ")] : []), "# Model", name, "# Chat", ...turns].join("\n\n") + "\n";
 	}
 
 	function download(id) {
@@ -1626,6 +2040,7 @@
 		showCostLine();
 		get("tokens").value = source.maxTokens ?? "";
 		get("prompt").value = source.prompt ?? "";
+		newPromptlets = { added: [...(source.promptlets?.added ?? [])], removed: [...(source.promptlets?.removed ?? [])] };
 		showSaved();
 		quoting = { text: withQuote(message), label: "Quoting from " + source.title, from: source.id, plain: true };
 		show();
@@ -2427,6 +2842,7 @@
 		get("pinFolded").hidden = !folded;
 		get("pinModel").textContent = modelName(chat) + effortText(chat.effort);
 		get("pinPrompt").textContent = chat.prompt || "No system prompt";
+		showTags(get("pinTags"), chat.promptlets);
 		if (document.activeElement !== get("pinTokens") && document.activeElement !== get("chatTokens")) {
 			get("pinTokens").value = chat.maxTokens ?? "";
 		}
@@ -2440,7 +2856,8 @@
 		}
 		const tokens = get("pinTokens").valueAsNumber;
 		get("pinLine").replaceChildren(element("b", "", modelName(chat)),
-			effortText(chat.effort).replace(/^, /, " · ") + " · " + (tokens ? `Max ${tokens.toLocaleString("en-US")} tokens` : "No max tokens"));
+			effortText(chat.effort).replace(/^, /, " · ") + " · " + (tokens ? `Max ${tokens.toLocaleString("en-US")} tokens` : "No max tokens")
+			+ promptletsText(activePromptlets(chat.promptlets).length, " · "));
 	}
 
 	function fold(folded) {
@@ -2528,6 +2945,47 @@
 	get("search").addEventListener("input", showFound);
 	get("modelsFailed").lastChild.addEventListener("click", loadAllModels);
 	get("openPrompts").addEventListener("click", () => goTo("prompts"));
+	get("promptsToggle").addEventListener("click", () => {
+		promptsOpen = !promptsOpen;
+		show();
+	});
+	get("openPromptlets").addEventListener("click", () => goTo("promptlets"));
+	get("addPromptlet").addEventListener("submit", (event) => {
+		event.preventDefault();
+		const title = get("newPromptlet").value.trim();
+		get("promptletsProblem").hidden = true;
+		if (!title) {
+			get("promptletsProblem").textContent = "Type a title for the promptlet first.";
+			get("promptletsProblem").hidden = false;
+			return;
+		}
+		const promptlets = loadPromptlets();
+		// New ones start on, unless a chat couldn't take another.
+		const promptlet = { id: crypto.randomUUID(), title, text: "", on: promptlets.filter(({ on }) => on).length < MOST_PROMPTLETS };
+		if (storePromptlets([...promptlets, promptlet], get("promptletsProblem"))) {
+			get("newPromptlet").value = "";
+			openPromptlet(promptlet.id);
+			get("promptletText").focus();
+		}
+	});
+	get("promptletTitle").addEventListener("input", savePromptletPage);
+	get("promptletText").addEventListener("input", savePromptletPage);
+	get("promptletOn").addEventListener("click", () => turnOn(promptletOf, get("promptletOn").getAttribute("aria-checked") !== "true"));
+	get("promptletDelete").addEventListener("click", () => deletePromptlet(promptletOf));
+	get("chooserSearch").addEventListener("input", showChooser);
+	get("chooserShade").addEventListener("click", closeChooser);
+	get("chooserAll").addEventListener("click", () => goTo("promptlets"));
+	// A click outside the list, or Escape, closes it.
+	document.addEventListener("click", (event) => {
+		if (chooserOpen && !get("chooser").contains(event.target) && !event.target.closest?.(".tags") && event.target.isConnected) {
+			closeChooser();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && chooserOpen) {
+			closeChooser();
+		}
+	});
 	get("openUsage").addEventListener("click", () => {
 		goTo("usage");
 		loadUsage();
