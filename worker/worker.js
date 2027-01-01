@@ -2,8 +2,8 @@
 // key never reaches the browser.
 //
 // These are secrets in the Worker's settings. They never go in this file:
-//   PASSWORD   the login password, at least 10 characters
-//   LLM_KEY    an OpenRouter key. The login works without it
+//   DAVEED_PASSWORD   the login password, at least 10 characters
+//   LLM_KEY           an OpenRouter key. The login works without it
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
@@ -54,12 +54,12 @@ async function answer(pathname, request, env) {
 
 // Returns null when the password is right, and otherwise the answer that says what's wrong.
 async function checkPassword(sent, env) {
-	const password = (env.PASSWORD ?? "").trim();
+	const password = (env.DAVEED_PASSWORD ?? "").trim();
 	if (!password) {
-		return problem(500, "PASSWORD is missing in the Worker.");
+		return problem(500, "DAVEED_PASSWORD is missing in the Worker.");
 	}
 	if (password.length < SHORTEST_PASSWORD) {
-		return problem(500, `PASSWORD is shorter than ${SHORTEST_PASSWORD} characters, so the Worker doesn't accept it.`);
+		return problem(500, `DAVEED_PASSWORD is shorter than ${SHORTEST_PASSWORD} characters, so the Worker doesn't accept it.`);
 	}
 	return await same(sent, password) ? null : problem(401, "The Worker doesn't accept this password.");
 }
