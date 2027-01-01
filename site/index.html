@@ -189,6 +189,50 @@
 	#pinLine b { font-weight: 500; color: #ededed; }
 	.arrow { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 
+	/* The menu of a message: a long-press on a phone, the … button or a right-click on a computer. */
+	#messageShade { position: fixed; inset: 0; z-index: 3; border-radius: 0; background: rgba(0, 0, 0, 0.6); }
+	.message.lifted { position: relative; z-index: 4; }
+	.user.lifted { background: #3a3a3a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	.assistant.lifted { margin: -10px -12px; padding: 10px 12px; border-radius: 14px; background: #242424; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	#messageMenu, #picker { position: fixed; z-index: 5; box-sizing: border-box; padding: 6px; border: 1px solid #484848; border-radius: 14px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+	#messageMenu { width: 250px; }
+	#messageMenu button, #pickerList button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 0 12px; text-align: left; }
+	#messageMenu button { height: 48px; }
+	#messageMenu button svg { color: #b8b8b8; }
+	#messageMenu button span { flex: 1; }
+	#messageMenu button:hover, #messageMenu button[aria-expanded="true"], #pickerList button:hover:not(:disabled) { background: #2e2e2e; }
+	#picker { width: 330px; max-height: calc(100dvh - 24px); overflow-y: auto; }
+	#picker h2 { margin: 6px 12px 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #b8b8b8; }
+	#pickerQuote, #pickerHandle, #pickerTitle, #pickerNote { display: none; }
+	#pickerList button { min-height: 44px; padding-top: 6px; padding-bottom: 6px; flex-direction: column; align-items: flex-start; gap: 0; }
+	#pickerList b { font-weight: 500; }
+	#pickerList small { font-size: 14px; color: #b8b8b8; }
+	#messageMore { position: fixed; z-index: 2; width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #484848; border-radius: 18px; background: #2c2c2c; }
+	#messageMore svg { fill: currentColor; stroke: none; }
+	#toast { position: fixed; left: 50%; bottom: 140px; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 22px; background: #ededed; color: #141414; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+	blockquote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid #5a5a5a; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.user.quoted { display: flex; flex-direction: column; gap: 8px; }
+	#quoteBox { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 6px; padding: 10px 4px 10px 12px; border: 1px solid #3a3a3a; border-radius: 16px; background: #1c1c1c; font-size: 14px; }
+	#quoteBox > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+	#quoteLabel { font-size: 13px; color: #b8b8b8; }
+	#quoteText { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+	#unquote { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: #b8b8b8; }
+	#from { display: block; margin-top: 8px; }
+	/* A long-press opens the menu in place of the phone's own text selection. */
+	@media (hover: none) {
+		.message { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+	}
+	@media (max-width: 799px) {
+		#picker { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 85dvh; padding: 10px 16px 28px; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+		#picker h2 { margin: 4px 0 8px; }
+		#pickerHandle { display: block; width: 40px; height: 4px; margin: 0 auto 12px; border-radius: 2px; background: #5a5a5a; }
+		#pickerTitle { display: block; margin: 0 0 12px; font-size: 17px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #ededed; }
+		#pickerQuote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 16px; }
+		#pickerList { margin: 0 -12px; }
+		#pickerList button { min-height: 56px; }
+		#pickerNote { display: block; margin: 12px 0 0; }
+	}
+
 	@media (min-width: 800px) {
 		#sidebar { position: static; flex: none; display: flex; width: 300px; }
 		.wideOnly { display: flex; }
@@ -342,6 +386,10 @@
 	</main>
 	<footer>
 		<div id="problem" role="alert" hidden></div>
+		<div id="quoteBox" hidden>
+			<div><span id="quoteLabel"></span><blockquote id="quoteText"></blockquote></div>
+			<button id="unquote" type="button" aria-label="Remove the quote"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M6 6l10 10M16 6L6 16"/></svg></button>
+		</div>
 		<form id="form">
 			<textarea id="message" rows="1" aria-label="Message" placeholder="Message Müllbot"></textarea>
 			<button id="dictate" type="button" aria-label="Dictate"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5v3"/></svg></button>
@@ -366,6 +414,23 @@
 		</div>
 	</footer>
 </div>
+
+<button id="messageShade" aria-label="Close the menu" hidden></button>
+<button id="messageMore" aria-label="Message options" aria-haspopup="menu" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/></svg></button>
+<div id="messageMenu" role="menu" aria-label="Message" hidden>
+	<button id="copyMessage" role="menuitem"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 14V5a1 1 0 0 1 1-1h9"/></svg><span>Copy</span></button>
+	<button id="quoteMessage" role="menuitem"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M5 8h4v4c0 2-1 3-3 4M13 8h4v4c0 2-1 3-3 4"/></svg><span>Quote</span></button>
+	<button id="sendMessage" role="menuitem" aria-haspopup="dialog" aria-expanded="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22"><path d="M4 11h12M11 5l6 6-6 6"/></svg><span>Send to a new model</span><svg class="wideOnly" aria-hidden="true" width="18" height="18" viewBox="0 0 22 22"><path d="M8 4l7 7-7 7"/></svg></button>
+</div>
+<div id="picker" role="dialog" aria-labelledby="pickerTitle" hidden>
+	<span id="pickerHandle" aria-hidden="true"></span>
+	<h2 id="pickerTitle">Send to a new model</h2>
+	<blockquote id="pickerQuote"></blockquote>
+	<h2>Pick a model</h2>
+	<div id="pickerList"></div>
+	<p id="pickerNote" class="note">A new chat opens with this message ready to go. You can add a note first.</p>
+</div>
+<div id="toast" role="status" hidden></div>
 
 <dialog id="confirm" aria-labelledby="question">
 	<p id="question"></p>
@@ -494,9 +559,11 @@
 		history.replaceState(null, "", location.pathname + location.search);
 	}
 
-	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, messages }. maxTokens is null
-	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. A message is
-	// { role, text, time, cut, commits, cost, tokens }. cut is true when the reply reached the maximum. cost and tokens
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, from, messages }. maxTokens is null
+	// without a maximum. Older chats have no modelName, effort, maxTokens or canEdit. from is the id of the chat
+	// a message was sent from with Send to a new model. A message is
+	// { role, text, time, cut, commits, cost, tokens, quote }. quote is the text of a quoted message, which goes
+	// above the text. cut is true when the reply reached the maximum. cost and tokens
 	// are what OpenRouter charged for a reply, on replies from after costs were saved. commits is on the
 	// user's message that led to them, and a commit is { path, url, message }.
 	// The newest chat is first.
@@ -522,6 +589,13 @@
 	let sampling = null;         // the voice whose sample is playing, or "" for the picked one
 	let detailsOf = null;        // the id of the model on the details page
 	let aboutGone = false;       // true when the box at the top of the chat has been scrolled past
+	let quoting = null;          // the quote above the message box, as { text, label, from, plain }, or null.
+	                             // plain is true after Send to a new model: with no note, it's sent as a plain message
+	let menuFor = null;          // the message whose menu is open, as { chat, index }, or null
+	let moreFor = null;          // the message the … button is next to
+	let menuOpened = 0;          // when the menu opened, so the click that ends a long-press doesn't close it
+	let pressing = null;         // the long-press that's going on, as { timer, x, y }
+	let toastTimer = null;
 
 	// Always read from the browser, because another tab can change the chats too.
 	function load() {
@@ -576,7 +650,7 @@
 	}
 
 	// Returns false when the chat has been deleted.
-	function addMessage(id, role, text, cut, spent) {
+	function addMessage(id, role, text, cut, spent, quote) {
 		const chats = load();
 		const chat = chats.find((chat) => chat.id === id);
 		if (!chat) {
@@ -585,7 +659,7 @@
 		// cost is in dollars and tokens is [in, out], when OpenRouter said what the reply cost.
 		const paid = Number.isFinite(spent?.cost) ? { cost: spent.cost } : {};
 		const counted = Number.isFinite(spent?.input) && Number.isFinite(spent?.output) ? { tokens: [spent.input, spent.output] } : {};
-		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted });
+		chat.messages.push({ role, text, time: Date.now(), cut, ...paid, ...counted, ...(quote ? { quote } : {}) });
 		save(chats);
 		return true;
 	}
@@ -766,14 +840,21 @@
 			return;
 		}
 		get("aboutText").replaceChildren(element("b", "", modelName(chat) + effortText(chat.effort)), chat.prompt || "No system prompt");
+		const source = chat.from && chats.find(({ id }) => id === chat.from);
+		if (source) {
+			const from = element("span", "", "Started from ");
+			from.id = "from";
+			from.append(button("inline", source.title, () => open(source.id)));
+			get("aboutText").append(from);
+		}
 		// A number that's being typed stays as it is.
 		const field = get("chatTokens");
 		if (field.dataset.chat !== chat.id || document.activeElement !== field) {
 			field.dataset.chat = chat.id;
 			field.value = chat.maxTokens ?? "";
 		}
-		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits }, i, messages) => [
-			element("p", "message " + role, text),
+		get("messages").replaceChildren(...chat.messages.flatMap(({ role, text, time, cut, commits, quote }, i, messages) => [
+			messageElement(role, text, quote, i, menuFor?.chat === chat.id && menuFor.index === i),
 			...(commits ?? []).map(({ path, url }) => link("commit", `Edited ${path}. `, "See the commit", url)),
 			...(cut ? [element("p", "cut", "This reply was cut off at the maximum length.")] : []),
 			...(role === "assistant" && messages[i - 1]?.commits ? [link("commit", "", "Open the edited page", EDITED_PAGE)] : []),
@@ -963,6 +1044,7 @@
 	function goTo(name) {
 		stopVoice();
 		closePanel();
+		closeMessageMenu();
 		screen = name;
 		menu = null;
 		closeSidebar();
@@ -1080,6 +1162,8 @@
 	function open(id) {
 		stopVoice();
 		closePanel();
+		closeMessageMenu();
+		quoting = null;
 		screen = "chat";
 		current = id;
 		menu = null;
@@ -1108,26 +1192,27 @@
 	}
 
 	// Adds the user's message to the open chat, or to a new one. Returns false when that didn't work.
-	function send(text) {
+	function send(text, quote) {
 		if (waiting.has(current) || !checkTokens()) {
 			return false;
 		}
 		try {
-			if (!current || !addMessage(current, "user", text)) {
+			if (!current || !addMessage(current, "user", text, undefined, undefined, quote)) {
 				const id = crypto.randomUUID();
 				const line = newLine;
 				newLine = randomLine();
 				save([{
 					id,
 					line,
-					title: text.replace(/\s+/g, " "),
+					title: [quote, text].filter(Boolean).join(" ").replace(/^[>\s]+/, "").replace(/\s+/g, " "),
 					model: get("model").value,
 					modelName: loadModels().find(({ id }) => id === get("model").value)?.name,
 					effort: get("effort").value || undefined,
 					prompt: get("prompt").value.trim(),
 					maxTokens: get("tokens").valueAsNumber || null,
 					canEdit: get("canEdit").checked || undefined,
-					messages: [{ role: "user", text, time: Date.now() }],
+					from: quoting?.from,
+					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}) }],
 				}, ...load()]);
 				current = id;
 			}
@@ -1225,7 +1310,7 @@
 					...(canEdit ? { tools: TOOLS } : {}),
 					messages: [
 						...(prompt ? [{ role: "system", content: prompt }] : []),
-						...messages.map(({ role, text, commits }) => ({ role, content: text + commitNote(commits) })),
+						...messages.map((message) => ({ role: message.role, content: withQuote(message) + commitNote(message.commits) })),
 						...work,
 					],
 				}),
@@ -1327,9 +1412,10 @@
 	function markdown(chat) {
 		const { model, prompt, messages } = chat;
 		let turn = 0;
-		const turns = messages.map(({ role, text, time, commits }) => {
+		const turns = messages.map((message) => {
+			const { role, time, commits } = message;
 			turn += role === "user" ? 1 : 0;
-			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${text}`
+			return `## Turn ${turn}: ${role === "user" ? "User" : "Bot"} (${stamp(time)})\n\n${withQuote(message)}`
 				+ (commits ?? []).map(({ path, url }) => `\n\nEdited ${path}: ${url}`).join("");
 		});
 		const name = modelName(chat) === model ? model : `${modelName(chat)} (${model})`;
@@ -1417,6 +1503,162 @@
 		return ~sum >>> 0;
 	}
 
+	// A message as the model and the export see it: the quote as a Markdown block quote, then the text.
+	function withQuote({ text, quote }) {
+		return quote ? quote.split("\n").map((line) => "> " + line).join("\n") + (text ? "\n\n" + text : "") : text;
+	}
+
+	function messageElement(role, text, quote, index, lifted) {
+		let made;
+		if (quote) {
+			made = element("div", "message quoted " + role, "");
+			made.append(element("blockquote", "", quote));
+			if (text) {
+				made.append(element("p", "message", text));
+			}
+		} else {
+			made = element("p", "message " + role, text);
+		}
+		made.dataset.index = index;
+		made.classList.toggle("lifted", lifted);
+		return made;
+	}
+
+	function chatMessage() {
+		return load().find(({ id }) => id === menuFor?.chat)?.messages[menuFor.index];
+	}
+
+	// Opens the menu of a message, next to the point x, y.
+	function openMessageMenu(index, x, y, fromTouch) {
+		if (!current) {
+			return;
+		}
+		closeMessageMenu();
+		menuFor = { chat: current, index };
+		menuOpened = Date.now();
+		hideMore();
+		get("messageShade").hidden = !fromTouch;
+		const made = get("messages").querySelector(`[data-index="${index}"]`);
+		made?.classList.add("lifted");
+		const menu = get("messageMenu");
+		menu.hidden = false;
+		const width = menu.offsetWidth;
+		const height = menu.offsetHeight;
+		if (fromTouch && made) {
+			// Under the message, or above it when there's no room.
+			const box = made.getBoundingClientRect();
+			x = made.classList.contains("user") ? box.right - width : box.left;
+			y = box.bottom + 10 + height < innerHeight - 8 ? box.bottom + 10 : Math.max(8, box.top - 10 - height);
+		}
+		menu.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + "px";
+		menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + "px";
+		get("copyMessage").focus({ preventScroll: true });
+	}
+
+	function closeMessageMenu() {
+		if (!menuFor) {
+			return;
+		}
+		menuFor = null;
+		get("messageMenu").hidden = true;
+		get("picker").hidden = true;
+		get("messageShade").hidden = true;
+		get("sendMessage").setAttribute("aria-expanded", "false");
+		for (const made of document.querySelectorAll(".lifted")) {
+			made.classList.remove("lifted");
+		}
+	}
+
+	function showToast(text) {
+		get("toast").textContent = text;
+		get("toast").hidden = false;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => get("toast").hidden = true, 2000);
+	}
+
+	// The models to send a message to, cheapest first. The chat's own model can't be picked.
+	function openPicker() {
+		const message = chatMessage();
+		const chat = load().find(({ id }) => id === menuFor?.chat);
+		if (!message || !chat) {
+			return;
+		}
+		const models = [...loadModels()].sort((a, b) => (chatDollars(a.id) ?? Infinity) - (chatDollars(b.id) ?? Infinity) || a.name.localeCompare(b.name));
+		get("pickerList").replaceChildren(...models.map((model) => {
+			const own = model.id === chat.model;
+			const made = button("", "", () => sendToModel(model.id));
+			made.disabled = own;
+			made.append(element("b", "", model.name), element("small", "", own ? "This chat's model" : chatCost(model.id)[0]));
+			return made;
+		}));
+		get("pickerQuote").textContent = withQuote(message);
+		const picker = get("picker");
+		picker.hidden = false;
+		get("sendMessage").setAttribute("aria-expanded", "true");
+		if (matchMedia("(min-width: 800px)").matches) {
+			// Beside the menu, on whichever side has room.
+			const menu = get("messageMenu").getBoundingClientRect();
+			const width = picker.offsetWidth;
+			const left = menu.right + 4 + width < innerWidth - 8 ? menu.right + 4 : menu.left - 4 - width;
+			picker.style.left = Math.max(8, left) + "px";
+			picker.style.top = Math.max(8, Math.min(menu.top, innerHeight - picker.offsetHeight - 8)) + "px";
+		} else {
+			get("messageMenu").hidden = true;
+			get("messageShade").hidden = false;
+			for (const made of document.querySelectorAll(".lifted")) {
+				made.classList.remove("lifted");
+			}
+		}
+		picker.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+	}
+
+	// Opens a new chat with the picked model and the message above the box. The new chat keeps
+	// this chat's system prompt and max tokens, and starts on the model's usual effort.
+	function sendToModel(model) {
+		const message = chatMessage();
+		const source = load().find(({ id }) => id === menuFor?.chat);
+		if (!message || !source) {
+			return;
+		}
+		open(null);
+		get("model").value = model;
+		showEfforts();
+		showCostLine();
+		get("tokens").value = source.maxTokens ?? "";
+		get("prompt").value = source.prompt ?? "";
+		showSaved();
+		quoting = { text: withQuote(message), label: "Quoting from " + source.title, from: source.id, plain: true };
+		show();
+		get("message").focus();
+	}
+
+	function quoteMessage() {
+		const message = chatMessage();
+		if (!message) {
+			return;
+		}
+		closeMessageMenu();
+		quoting = { text: withQuote(message), label: message.role === "user" ? "Quoting your message" : "Quoting Müllbot's reply" };
+		showForm();
+		get("message").focus();
+	}
+
+	function hideMore() {
+		moreFor = null;
+		get("messageMore").hidden = true;
+	}
+
+	// On a computer, the … button sits beside the message the pointer is on.
+	function placeMore(made) {
+		const box = made.getBoundingClientRect();
+		const area = get("scroller").getBoundingClientRect();
+		const more = get("messageMore");
+		moreFor = made;
+		more.hidden = false;
+		more.style.left = Math.max(area.left + 4, box.left - 44) + "px";
+		more.style.top = Math.max(area.top + 4, Math.min(box.top + 4, area.bottom - 40)) + "px";
+	}
+
 	// The message box grows with the text.
 	function fitMessage() {
 		const box = get("message");
@@ -1429,12 +1671,16 @@
 	function showForm() {
 		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
 		const bar = Boolean(get("voiceText").textContent);
-		const empty = !get("message").value.trim();
+		const empty = !get("message").value.trim() && !quoting;
 		get("voice").hidden = !bar;
 		get("form").hidden = bar || !loggedIn;
 		get("login").hidden = bar || loggedIn;
 		get("talk").hidden = !empty;
 		get("send").hidden = empty;
+		get("quoteBox").hidden = !quoting || bar || !loggedIn;
+		get("quoteLabel").textContent = quoting?.label ?? "";
+		get("quoteText").textContent = quoting?.text ?? "";
+		get("message").placeholder = quoting ? "Add a note (optional)" : "Message Müllbot";
 	}
 
 	// Without a text, the message box comes back. "next" is what the right button does.
@@ -2395,10 +2641,125 @@
 	get("form").addEventListener("submit", (event) => {
 		event.preventDefault();
 		const text = get("message").value.trim();
-		if (text && send(text)) {
+		if (!text && !quoting) {
+			return;
+		}
+		// After Send to a new model, a message with no note goes as if it had been typed.
+		const sent = quoting?.plain && !text ? send(quoting.text) : send(text, quoting?.text);
+		if (sent) {
+			quoting = null;
 			get("message").value = "";
 			fitMessage();
 			ask(current);
+		}
+	});
+	get("unquote").addEventListener("click", () => {
+		quoting = null;
+		showForm();
+		get("message").focus();
+	});
+	get("messages").addEventListener("contextmenu", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (!made) {
+			return;
+		}
+		event.preventDefault();
+		const touch = matchMedia("(hover: none)").matches;
+		if (!menuFor) {
+			openMessageMenu(Number(made.dataset.index), event.clientX, event.clientY, touch);
+		}
+	});
+	// Safari on an iPhone has no contextmenu event for a long-press, so the press is timed.
+	get("messages").addEventListener("pointerdown", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (!made || event.pointerType === "mouse") {
+			return;
+		}
+		clearTimeout(pressing?.timer);
+		pressing = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+			pressing = null;
+			if (!menuFor) {
+				navigator.vibrate?.(10);
+				openMessageMenu(Number(made.dataset.index), 0, 0, true);
+			}
+		}, 500) };
+	});
+	get("messages").addEventListener("pointermove", (event) => {
+		if (pressing && Math.hypot(event.clientX - pressing.x, event.clientY - pressing.y) > 10) {
+			clearTimeout(pressing.timer);
+			pressing = null;
+		}
+	});
+	for (const name of ["pointerup", "pointercancel"]) {
+		document.addEventListener(name, () => {
+			clearTimeout(pressing?.timer);
+			pressing = null;
+			// The click that comes when the finger lifts doesn't close the menu the press opened.
+			if (menuFor) {
+				menuOpened = Date.now();
+			}
+		});
+	}
+	get("messages").addEventListener("mouseover", (event) => {
+		const made = event.target.closest("[data-index]");
+		if (made && !menuFor && matchMedia("(hover: hover)").matches) {
+			placeMore(made);
+		}
+	});
+	get("scroller").addEventListener("mouseleave", (event) => {
+		if (event.relatedTarget !== get("messageMore") && !get("messageMore").contains(event.relatedTarget)) {
+			hideMore();
+		}
+	});
+	get("scroller").addEventListener("scroll", () => {
+		hideMore();
+		if (menuFor && get("messageShade").hidden) {
+			closeMessageMenu();
+		}
+	});
+	get("messageMore").addEventListener("click", () => {
+		if (!moreFor) {
+			return;
+		}
+		const box = get("messageMore").getBoundingClientRect();
+		const index = Number(moreFor.dataset.index);
+		const width = 250;
+		openMessageMenu(index, box.right - width, box.bottom + 8, false);
+	});
+	get("messageShade").addEventListener("click", () => {
+		if (Date.now() - menuOpened > 500) {
+			closeMessageMenu();
+		}
+	});
+	get("copyMessage").addEventListener("click", async () => {
+		const message = chatMessage();
+		closeMessageMenu();
+		try {
+			await navigator.clipboard.writeText(withQuote(message));
+			showToast("Copied");
+		} catch {
+			showToast("This browser didn't let the page copy.");
+		}
+	});
+	get("quoteMessage").addEventListener("click", quoteMessage);
+	get("sendMessage").addEventListener("click", () => {
+		if (get("picker").hidden) {
+			openPicker();
+		} else {
+			get("picker").hidden = true;
+			get("sendMessage").setAttribute("aria-expanded", "false");
+		}
+	});
+	// A click outside the menu, or Escape, closes it.
+	document.addEventListener("click", (event) => {
+		if (menuFor && Date.now() - menuOpened > 500 && !get("messageMenu").contains(event.target) && !get("picker").contains(event.target)
+			&& !get("messageMore").contains(event.target)) {
+			closeMessageMenu();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && menuFor) {
+			closeMessageMenu();
 		}
 	});
 	get("cancel").addEventListener("click", () => get("confirm").close());
