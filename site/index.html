@@ -269,8 +269,8 @@
 	#modelPick { flex: 1 1 100% !important; }
 	#tokensPick { flex: none !important; }
 	#tokens { flex: none !important; width: 64px !important; }
-	#editPick, #searchPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
-	#canEdit, #searchWeb { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
+	#editPick, #searchPick, #docsPick { flex: none !important; gap: 8px !important; padding: 0 12px !important; }
+	#canEdit, #searchWeb, #useDocs { width: 18px; height: 18px; margin: 0; accent-color: #ededed; }
 	#savedPick { flex: 0 0 130px !important; }
 	#setup #prompt { flex: 1; width: auto; height: 44px; max-height: 160px; padding: 11px 12px; resize: none; font-size: 14px; line-height: 20px; }
 	#keep { flex: none; height: 44px; padding: 0 12px; font-size: 14px; }
@@ -415,6 +415,7 @@
 					<label id="tokensPick" class="pick"><span>Max</span><input id="tokens" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="None" aria-label="Max tokens"></label>
 					<label id="editPick" class="pick"><input id="canEdit" type="checkbox" autocomplete="off">Can edit</label>
 					<label id="searchPick" class="pick"><input id="searchWeb" type="checkbox" autocomplete="off">Search the web</label>
+					<label id="docsPick" class="pick"><input id="useDocs" type="checkbox" autocomplete="off">Use documents</label>
 				</div>
 				<div class="line">
 					<label id="savedPick" class="pick"><span>Prompt</span><select id="saved" aria-label="Saved prompt"></select></label>
@@ -785,9 +786,10 @@
 	}
 	localStorage.removeItem(SAVED_PASSWORD);
 
-	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, searchWeb, from, promptlets, messages }. promptlets is
+	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, searchWeb, useDocs, from, promptlets, messages }. promptlets is
 	// { added, removed }: the ids of promptlets the chat gets besides the menu's, and of the menu's it doesn't. maxTokens is null
 	// without a maximum. searchWeb lets the model search the internet when it wants to, and OpenRouter runs the search.
+	// useDocs gives the model the account's document tools, which the Worker runs.
 	// Older chats have no modelName, effort, maxTokens, canEdit or searchWeb. from is the id of the chat
 	// a message was sent from with Send to a new model. A message is
 	// { role, text, time, cut, commits, cost, tokens, quote }. quote is the text of a quoted message, which goes
@@ -2042,6 +2044,7 @@
 			get("tokens").value = localStorage.getItem(SAVED_TOKENS) ?? FIRST_TOKENS;
 			get("canEdit").checked = false;
 			get("searchWeb").checked = false;
+			get("useDocs").checked = false;
 			get("prompt").value = "";
 			newPromptlets = { added: [], removed: [] };
 		}
@@ -2078,6 +2081,7 @@
 					maxTokens: get("tokens").valueAsNumber || null,
 					canEdit: get("canEdit").checked || undefined,
 					searchWeb: get("searchWeb").checked || undefined,
+					useDocs: get("useDocs").checked || undefined,
 					...(newPromptlets.added.length || newPromptlets.removed.length ? { promptlets: newPromptlets } : {}),
 					from: quoting?.from,
 					messages: [{ role: "user", text, time: Date.now(), ...(quote ? { quote } : {}), ...(file ? { file } : {}) }],
@@ -2131,16 +2135,27 @@
 		const work = [];   // the model's tool calls and their results, which aren't saved
 		// What all the requests for this reply cost, as OpenRouter counts it. Stays unknown if one didn't say.
 		let spent = { cost: 0, input: 0, output: 0 };
+		// The account's document tools, asked from the Worker once for this reply, as [{ label, tool }].
+		let docTools = [];
+		if (chat.useDocs) {
+			const { body, error } = await askAccount("/docs/tools");
+			if (error) {
+				return { error: "Use documents is on, but the documents can't be used: " + error };
+			}
+			docTools = body.tools;
+		}
+		const docNames = docTools.map(({ tool }) => tool.function.name);
 		for (let i = 0; i < MOST_REQUESTS; i++) {
-			const { message, cut, error, spent: more } = await askModel(chat, work);
+			const { message, cut, error, spent: more } = await askModel(chat, work, docTools.map(({ tool }) => tool));
 			if (error) {
 				return { error };
 			}
 			for (const part of ["cost", "input", "output"]) {
 				spent[part] += more[part];
 			}
-			// Only the edit tools are for the page to run. OpenRouter runs the web search itself.
-			const calls = chat.canEdit ? (message.tool_calls ?? []).filter(({ function: used }) => EDIT_TOOLS.includes(used?.name)) : [];
+			// The edit and document tools are for the page to run. OpenRouter runs the web search itself.
+			const calls = (message.tool_calls ?? []).filter(({ function: used }) =>
+				(chat.canEdit && EDIT_TOOLS.includes(used?.name)) || docNames.includes(used?.name));
 			if (cut && (calls.length || (chat.canEdit && !message.content))) {
 				return { error: "The reply reached Max tokens before it was finished, so its last edit wasn't made. Raise Max tokens and try again." };
 			}
@@ -2156,7 +2171,8 @@
 				if (!load().some(({ id }) => id === chat.id)) {
 					return { error: "This chat was deleted." };
 				}
-				const { result, error } = await useTool(chat.id, call.function);
+				const doc = docTools.find(({ tool }) => tool.function.name === call.function.name);
+				const { result, error } = doc ? await useDocTool(chat.id, doc, call.function) : await useTool(chat.id, call.function);
 				if (error) {
 					return { error };
 				}
@@ -2167,9 +2183,9 @@
 		return { error: `The model stopped after ${MOST_REQUESTS} requests without finishing. Edits it made before that are on the branch.` };
 	}
 
-	async function askModel(chat, work) {
+	async function askModel(chat, work, docTools = []) {
 		const { model, effort, maxTokens, canEdit, searchWeb, messages } = chat;
-		const tools = [...(canEdit ? TOOLS : []), ...(searchWeb ? [WEB_SEARCH] : [])];
+		const tools = [...(canEdit ? TOOLS : []), ...docTools, ...(searchWeb ? [WEB_SEARCH] : [])];
 		const system = systemPrompt(chat);
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
@@ -2248,6 +2264,21 @@
 			default:
 				return { result: `There's no tool ${name}.` };
 		}
+	}
+
+	// Runs one of the account's document tools in the Worker. What it sends back goes to the model as it is,
+	// and so does a refusal, so the model can try something else.
+	async function useDocTool(id, { label }, { name, arguments: json }) {
+		let input;
+		try {
+			input = JSON.parse(json || "{}") ?? {};
+		} catch {
+			return { result: "The arguments aren't valid JSON." };
+		}
+		showStep(id, label + "…");
+		const { body, error } = await askAccount("/docs/call", "POST", { name, arguments: input });
+		showStep(id);
+		return { result: error ? "The Worker couldn't do it: " + error : body.result };
 	}
 
 	async function askWorker(path, data) {
