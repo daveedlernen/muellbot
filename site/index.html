@@ -62,6 +62,10 @@
 	#account .password { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 	#account .dots { flex: 1; width: auto; display: block; color: #b8b8b8; letter-spacing: 0.15em; }
 	#passwordFields { display: flex; flex-direction: column; gap: 12px; }
+	#docsList { margin: 0; padding: 0; list-style: none; }
+	#docsList li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
+	#docsList li > span { flex: 1 1 200px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#docsList small { font-size: 14px; color: #b8b8b8; }
 	#accountList { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
 	#accountList li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
 	#accountList li > span { flex: 1 1 160px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -546,6 +550,18 @@
 				<p id="accountProblem" class="problem" role="alert" hidden></p>
 				<div class="buttons"><button class="main">Save</button><button id="logOut" type="button" class="plain delete">Log out</button></div>
 			</form>
+			<div id="docsPart" class="group">
+				<h2 class="heading">Connectors</h2>
+				<p class="note">MCP servers whose tools chats with Use documents on can use. Some ask for a sign-in on their own page, and some take a token.</p>
+				<p id="docsProblem" class="problem" role="alert" hidden></p>
+				<ul id="docsList"></ul>
+				<form id="connectorForm" class="group">
+					<div><label for="connectorName">Name</label><input id="connectorName" class="box" autocomplete="off" maxlength="60" placeholder="For example Notion"></div>
+					<div><label for="connectorUrl">Address</label><input id="connectorUrl" class="box" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/mcp"></div>
+					<div><label for="connectorToken">Token (optional)</label><input id="connectorToken" class="box" type="password" autocomplete="off" placeholder="Only for servers that take one instead of a sign-in"></div>
+					<div class="buttons"><button class="plain">Add connector</button></div>
+				</form>
+			</div>
 			<div id="adminPart" class="group" hidden>
 				<h2 class="heading">Accounts</h2>
 				<p class="note">Pick each account's key: its own keys, a key you made for it on OpenRouter, or free models only.</p>
@@ -1062,6 +1078,7 @@
 		get("accountProblem").hidden = true;
 		accounts = null;
 		goTo("account");
+		loadConnectors();
 		if (me.admin) {
 			loadAccounts();
 		}
@@ -1103,6 +1120,103 @@
 		}
 		show();
 		showToast("Saved");
+	}
+
+	// The account's connectors, as [{ id, name, url, auth, status, tools }], or { error }, or null before they've loaded.
+	let connectors = null;
+	let connectorNotice;   // what to show once they've loaded, after coming back from a sign-in
+
+	async function loadConnectors() {
+		const { body, error } = await askAccount("/mcp/servers");
+		connectors = error ? { error } : body.servers;
+		showConnectors(connectorNotice);
+		connectorNotice = undefined;
+	}
+
+	function connectorState({ status, tools }) {
+		if (status === "ready") {
+			return tools.length === 1 ? "Ready, 1 tool" : `Ready, ${tools.length} tools`;
+		}
+		return status === "signin" ? "Needs a sign-in" : status === "new" ? "Not checked yet" : status;
+	}
+
+	function showConnectors(problem) {
+		const text = problem ?? connectors?.error ?? "";
+		get("docsProblem").textContent = text;
+		get("docsProblem").hidden = !text;
+		if (!Array.isArray(connectors)) {
+			get("docsList").replaceChildren();
+			return;
+		}
+		get("docsList").replaceChildren(...connectors.map((server) => {
+			const row = document.createElement("li");
+			const about = document.createElement("span");
+			const state = element("small", "", connectorState(server));
+			state.title = server.tools.join(", ");
+			about.append(element("b", "", server.name), element("small", "", server.url), state);
+			row.append(about);
+			if (server.status === "signin") {
+				row.append(button("plain", "Sign in", () => signInConnector(server)));
+			}
+			row.append(button("plain", "Check", async (event) => {
+				event.target.disabled = true;
+				const { error } = await askAccount(`/mcp/servers/${server.id}/check`, "POST");
+				error ? showConnectors(error) : loadConnectors();
+			}), button("plain delete", "Remove", () => confirm(`Remove the connector ${server.name}?`, "Delete", async () => {
+				const { error } = await askAccount("/mcp/servers/" + server.id, "DELETE");
+				error ? showConnectors(error) : loadConnectors();
+			})));
+			return row;
+		}));
+	}
+
+	async function addConnector() {
+		const { body, error } = await askAccount("/mcp/servers", "POST", {
+			name: get("connectorName").value, url: get("connectorUrl").value.trim(), token: get("connectorToken").value,
+		});
+		if (error) {
+			return showConnectors(error);
+		}
+		for (const id of ["connectorName", "connectorUrl", "connectorToken"]) {
+			get(id).value = "";
+		}
+		await loadConnectors();
+		if (body.server.status === "signin") {
+			confirm(`${body.server.name} asks for a sign-in on its own page. Sign in now?`, "Sign in", () => signInConnector(body.server), "Later");
+		} else if (body.server.status === "ready") {
+			showToast(`Added ${body.server.name}`);
+		}
+	}
+
+	// Opens the server's own sign-in page. It comes back to this page with #mcp= and how it went.
+	async function signInConnector(server) {
+		const { body, error } = await askAccount(`/mcp/servers/${server.id}/start`, "POST", { returnTo: location.href.split("#")[0] });
+		if (error) {
+			return showConnectors(error);
+		}
+		location.href = body.url;
+	}
+
+	const CONNECTOR_RESULTS = {
+		connected: "Signed in. Chats with Use documents on can use the connector's tools now.",
+		declined: "The connector wasn't signed in, because the access was declined on its page.",
+		failed: "The sign-in didn't work. Try again.",
+	};
+
+	function checkConnectorReturn() {
+		const result = location.hash.match(/^#mcp=(\w+)$/)?.[1];
+		if (!result) {
+			return;
+		}
+		history.replaceState(null, "", location.pathname + location.search);
+		if (loadMe()) {
+			if (result === "connected") {
+				showToast(CONNECTOR_RESULTS.connected);
+			} else {
+				connectorNotice = CONNECTOR_RESULTS[result] ?? CONNECTOR_RESULTS.failed;
+			}
+			openAccount();
+		}
 	}
 
 	// For the admin account: every account and its key.
@@ -3514,6 +3628,10 @@
 		}
 	});
 	get("logOut").addEventListener("click", logOut);
+	get("connectorForm").addEventListener("submit", (event) => {
+		event.preventDefault();
+		addConnector();
+	});
 	get("openModels").addEventListener("click", () => {
 		get("search").value = "";
 		goTo("models");
@@ -3933,7 +4051,7 @@
 
 	open(null);
 	loadUsage();
-	loadAccount().then(syncPrompts);
+	loadAccount().then(syncPrompts).then(checkConnectorReturn);
 	loadAllModels();
 </script>
 </html>

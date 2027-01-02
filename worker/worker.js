@@ -16,6 +16,7 @@
 //   INVITE_CODE       what a new account needs to be made
 //   ADMIN             the username of the admin account, which picks each account's key
 //   EDITORS           the usernames that can use the editing tools, separated by commas
+//   TOKEN_KEY         at least 32 random characters. The connectors' tokens are kept in D1 encrypted with it
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
@@ -47,6 +48,21 @@ export default {
 		}
 		if (pathname.startsWith("/build/") && pathname !== "/build/status" && request.method === "GET") {
 			return serveBuild(request, env);
+		}
+		// What an MCP sign-in reads to learn about Müllbot, when it takes client metadata documents.
+		if (pathname === "/mcp/client.json" && request.method === "GET") {
+			return Response.json(clientMetadata(new URL(request.url).origin), { headers: { "Cache-Control": "max-age=3600" } });
+		}
+		// The sign-in page sends the browser here, so the answer is a page or a redirect.
+		if (pathname === "/mcp/callback" && request.method === "GET") {
+			try {
+				return await mcpCallback(request, env);
+			} catch (error) {
+				if (!(error instanceof Response)) {
+					throw error;
+				}
+				return new Response((await error.json()).worker, { status: error.status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+			}
 		}
 
 		let reply;
@@ -154,6 +170,17 @@ async function answer(pathname, request, env) {
 	if (promptId && request.method === "DELETE") {
 		await env.DB.prepare("DELETE FROM prompts WHERE user_id = ? AND id = ?").bind(user.id, promptId).run();
 		return Response.json({ ok: true });
+	}
+
+	if (pathname.startsWith("/mcp/")) {
+		return connectors(pathname, request, env, user);
+	}
+	if (route === "GET /docs/tools") {
+		return Response.json({ tools: await connectorTools(env, user) });
+	}
+	if (route === "POST /docs/call") {
+		const { name, arguments: input } = await readJson(request);
+		return Response.json({ result: await useConnectorTool(env, user, String(name ?? ""), input && typeof input === "object" ? input : {}) });
 	}
 
 	if (pathname === "/admin/accounts" || pathname.startsWith("/admin/accounts/")) {
@@ -674,6 +701,606 @@ function toBase64(text) {
 		letters += String.fromCharCode(byte);
 	}
 	return btoa(letters);
+}
+
+// Connectors. An account can add MCP servers by their address, and a chat with Use documents on gets the
+// servers' tools. OpenRouter doesn't talk to MCP servers, so the Worker does: it lists each server's tools,
+// hands them to the page as ordinary function tools, and runs the calls the model makes.
+//
+// A server can need no sign-in, take a token pasted on the account page, or use the MCP sign-in, which is
+// OAuth: the Worker finds the server's authorization server, gets a client id for Müllbot, and opens that
+// server's own sign-in page. The tokens are kept in D1 encrypted with TOKEN_KEY, and never go to the page.
+
+const MCP_VERSION = "2026-07-28";
+// For servers from before MCP_VERSION, which need the initialize handshake first.
+const MCP_OLD_VERSION = "2025-11-25";
+const MCP_CLIENT = { name: "Müllbot", version: "1.0.0" };
+const MOST_SERVERS = 10;
+// OpenRouter takes tool names of up to 64 letters, digits, underscores and dashes.
+const LONGEST_TOOL_NAME = 64;
+// How much of one tool's answer goes to the model, in characters.
+const LONGEST_RESULT = 40000;
+const MCP_TIMEOUT = 30000;
+const MCP_STATE_MINUTES = 15;
+
+async function connectors(pathname, request, env, user) {
+	const route = request.method + " " + pathname;
+	if (route === "GET /mcp/servers") {
+		const { results } = await env.DB.prepare("SELECT id, name, url, auth, status, tools FROM mcp_servers WHERE user_id = ? ORDER BY name")
+			.bind(user.id).all();
+		return Response.json({ servers: results.map(({ id, name, url, auth, status, tools }) => ({
+			id, name, url, auth, status, tools: JSON.parse(tools ?? "[]").map(({ original }) => original),
+		})) });
+	}
+	if (route === "POST /mcp/servers") {
+		sealKeyOrFail(env);
+		const { name, url, token } = await readJson(request);
+		if (typeof name !== "string" || !name.trim() || name.length > 60) {
+			return problem(400, "Give the connector a name of up to 60 characters.");
+		}
+		let address;
+		try {
+			address = new URL(url);
+		} catch {
+			return problem(400, "That isn't a web address. An MCP server's address looks like https://example.com/mcp.");
+		}
+		if (address.protocol !== "https:" || address.username || address.password || address.hash) {
+			return problem(400, "An MCP server's address has to start with https:// and have no # or password in it.");
+		}
+		const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM mcp_servers WHERE user_id = ?").bind(user.id).first();
+		if (count >= MOST_SERVERS) {
+			return problem(400, `An account can have ${MOST_SERVERS} connectors. Remove one first.`);
+		}
+		const pasted = typeof token === "string" && token.trim() ? token.trim() : "";
+		const server = {
+			id: crypto.randomUUID(), user_id: user.id, name: name.trim(), url: address.href,
+			auth: pasted ? "token" : "none", secret: pasted ? await seal(env, JSON.stringify({ access_token: pasted })) : null,
+		};
+		await env.DB.prepare("INSERT INTO mcp_servers (id, user_id, name, url, auth, secret, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'new', ?)")
+			.bind(server.id, user.id, server.name, server.url, server.auth, server.secret, Date.now()).run();
+		return Response.json({ server: await refreshTools(env, server) });
+	}
+	const match = pathname.match(/^\/mcp\/servers\/([A-Za-z0-9-]{1,64})(\/start|\/check)?$/);
+	const server = match && await env.DB.prepare("SELECT * FROM mcp_servers WHERE id = ? AND user_id = ?").bind(match[1], user.id).first();
+	if (match && !server) {
+		return problem(404, "There's no such connector.");
+	}
+	if (server && request.method === "DELETE" && !match[2]) {
+		await env.DB.prepare("DELETE FROM mcp_servers WHERE id = ?").bind(server.id).run();
+		return Response.json({ ok: true });
+	}
+	if (server && request.method === "POST" && match[2] === "/check") {
+		return Response.json({ server: await refreshTools(env, server) });
+	}
+	if (server && request.method === "POST" && match[2] === "/start") {
+		const { returnTo } = await readJson(request);
+		const origin = new URL(request.url).origin;
+		if (typeof returnTo !== "string" || !(returnTo.startsWith(PAGES + "/") || returnTo.startsWith(origin + "/build/"))) {
+			return problem(400, "Signing in only works from Müllbot's own page.");
+		}
+		return Response.json({ url: await startMcpSignIn(env, request, server, returnTo) });
+	}
+	return problem(404, "The Worker doesn't know this request.");
+}
+
+// What the page can show about a server after its tools were asked for.
+function shownServer(server, tools, status) {
+	return { id: server.id, name: server.name, url: server.url, auth: server.auth, status, tools: tools.map(({ original }) => original) };
+}
+
+// Asks the server for its tools and keeps them with the name each gets for the model. status becomes "ready",
+// "signin" when the server wants the MCP sign-in, or the reason it didn't work.
+async function refreshTools(env, server) {
+	let tools = [];
+	let status = "ready";
+	try {
+		const listed = [];
+		let cursor;
+		do {
+			const result = await askMcp(env, server, "tools/list", cursor ? { cursor } : {});
+			listed.push(...(result.tools ?? []));
+			cursor = result.nextCursor;
+		} while (cursor && listed.length < 500);
+		const prefix = "m" + server.id.replace(/-/g, "").slice(0, 6) + "_";
+		const taken = new Set();
+		for (const tool of listed) {
+			if (typeof tool?.name !== "string" || !validHeaders(tool.inputSchema)) {
+				continue;
+			}
+			let name = (prefix + tool.name.replace(/[^A-Za-z0-9_-]/g, "_")).slice(0, LONGEST_TOOL_NAME);
+			for (let i = 2; taken.has(name); i++) {
+				name = name.slice(0, LONGEST_TOOL_NAME - String(i).length) + i;
+			}
+			taken.add(name);
+			tools.push({ name, original: tool.name, description: String(tool.description ?? tool.title ?? tool.name).slice(0, 2000),
+				schema: tool.inputSchema && typeof tool.inputSchema === "object" ? tool.inputSchema : { type: "object", properties: {} } });
+		}
+	} catch (error) {
+		status = error instanceof SignInNeeded ? "signin" : error instanceof Response ? (await error.json()).worker : error.message;
+		tools = [];
+	}
+	await env.DB.prepare("UPDATE mcp_servers SET tools = ?, status = ? WHERE id = ?").bind(JSON.stringify(tools), status, server.id).run();
+	return shownServer(server, tools, status);
+}
+
+// The tools of every ready server, for /docs/tools.
+async function connectorTools(env, user) {
+	const { results } = await env.DB.prepare("SELECT * FROM mcp_servers WHERE user_id = ? ORDER BY name").bind(user.id).all();
+	const tools = [];
+	for (const server of results) {
+		for (const tool of JSON.parse(server.tools ?? "[]")) {
+			tools.push({
+				label: `Using ${server.name}`,
+				tool: { type: "function", function: { name: tool.name, description: `${tool.description}\n\n(From the connector ${server.name}.)`, parameters: tool.schema } },
+			});
+		}
+	}
+	return tools;
+}
+
+async function useConnectorTool(env, user, name, input) {
+	const { results } = await env.DB.prepare("SELECT * FROM mcp_servers WHERE user_id = ?").bind(user.id).all();
+	for (const server of results) {
+		const tool = JSON.parse(server.tools ?? "[]").find((tool) => tool.name === name);
+		if (!tool) {
+			continue;
+		}
+		try {
+			const result = await askMcp(env, server, "tools/call", { name: tool.original, arguments: input }, tool.schema);
+			return resultText(result);
+		} catch (error) {
+			if (error instanceof SignInNeeded) {
+				await env.DB.prepare("UPDATE mcp_servers SET status = 'signin' WHERE id = ?").bind(server.id).run();
+				return `${server.name} wants a new sign-in. The user can sign in again on their account page.`;
+			}
+			return `${server.name} couldn't do it: ${error.message}`;
+		}
+	}
+	return `There's no tool ${name}. The connectors may have changed.`;
+}
+
+// What a tool's answer says, as text for the model.
+function resultText(result) {
+	if (result?.resultType === "input_required" || result?.inputRequests) {
+		return "The tool asked for more input, which Müllbot can't give yet.";
+	}
+	const parts = (result?.content ?? []).map((part) => {
+		if (part?.type === "text") {
+			return part.text;
+		}
+		if (part?.type === "resource" && typeof part.resource?.text === "string") {
+			return `[${part.resource.uri ?? "resource"}]\n${part.resource.text}`;
+		}
+		if (part?.type === "resource_link") {
+			return `[A link to ${part.name ?? part.uri}: ${part.uri}]`;
+		}
+		return `[A part of type ${part?.type} that Müllbot can't show]`;
+	});
+	if (!parts.length && result?.structuredContent !== undefined) {
+		parts.push(JSON.stringify(result.structuredContent));
+	}
+	let text = parts.join("\n\n") || "The tool sent back nothing.";
+	if (result?.isError) {
+		text = "The tool reported an error: " + text;
+	}
+	return text.length > LONGEST_RESULT ? text.slice(0, LONGEST_RESULT) + "\n\n[Cut here, because the answer was longer.]" : text;
+}
+
+class SignInNeeded extends Error {
+	constructor(challenge) {
+		super("The server wants a sign-in.");
+		this.challenge = challenge;
+	}
+}
+
+// Sends one request to the server and returns its result. A server of MCP_VERSION gets it straight away, and an
+// older one after the initialize handshake. Which one a server is, is kept in its row.
+async function askMcp(env, server, method, params, schema) {
+	let secret = server.secret ? JSON.parse(await unseal(env, server.secret)) : null;
+	if (server.auth === "oauth") {
+		if (!secret) {
+			throw new SignInNeeded();
+		}
+		secret = await freshToken(env, server, secret);
+	}
+	const token = secret?.access_token;
+	const send = async (body, headers) => {
+		const reply = await fetch(server.url, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"Accept": "application/json, text/event-stream",
+				...(token ? { "Authorization": "Bearer " + token } : {}),
+				...headers,
+			},
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(MCP_TIMEOUT),
+		});
+		if (reply.status === 401 || (reply.status === 403 && /insufficient_scope/.test(reply.headers.get("WWW-Authenticate") ?? ""))) {
+			if (server.auth === "token") {
+				throw new Error("The server doesn't accept the pasted token.");
+			}
+			await reply.body?.cancel();
+			throw new SignInNeeded(reply.headers.get("WWW-Authenticate") ?? "");
+		}
+		return reply;
+	};
+
+	if (server.protocol !== "old") {
+		const body = { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: {
+			"io.modelcontextprotocol/protocolVersion": MCP_VERSION,
+			"io.modelcontextprotocol/clientInfo": MCP_CLIENT,
+			"io.modelcontextprotocol/clientCapabilities": {},
+		} } };
+		const reply = await send(body, { "MCP-Protocol-Version": MCP_VERSION, ...requestHeaders(method, params, schema) });
+		const answer = await readMcp(reply, 1);
+		// A server of an older version doesn't know these headers, and says so with a 400 or 404 that isn't
+		// one of MCP_VERSION's own errors.
+		const modernError = [-32020, -32601, -32602].includes(answer?.error?.code) || Array.isArray(answer?.error?.data?.supported);
+		if (reply.ok || modernError) {
+			if (server.protocol !== "new") {
+				await env.DB.prepare("UPDATE mcp_servers SET protocol = 'new' WHERE id = ?").bind(server.id).run();
+				server.protocol = "new";
+			}
+			return resultOf(answer);
+		}
+		if (![400, 404, 405].includes(reply.status) || server.protocol === "new") {
+			throw new Error(`The server sent back error ${reply.status}.`);
+		}
+	}
+
+	// The handshake of MCP_OLD_VERSION and the versions before it.
+	const init = await send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+		protocolVersion: MCP_OLD_VERSION, capabilities: {}, clientInfo: MCP_CLIENT,
+	} }, {});
+	const session = init.headers.get("Mcp-Session-Id");
+	const started = resultOf(await readMcp(init, 1));
+	const version = typeof started.protocolVersion === "string" ? started.protocolVersion : MCP_OLD_VERSION;
+	const more = { "MCP-Protocol-Version": version, ...(session ? { "Mcp-Session-Id": session } : {}) };
+	const note = await send({ jsonrpc: "2.0", method: "notifications/initialized" }, more);
+	await note.body?.cancel();
+	if (server.protocol !== "old") {
+		await env.DB.prepare("UPDATE mcp_servers SET protocol = 'old' WHERE id = ?").bind(server.id).run();
+		server.protocol = "old";
+	}
+	const answer = await readMcp(await send({ jsonrpc: "2.0", id: 2, method, params }, more), 2);
+	if (session) {
+		// Ends the session. If the server doesn't answer, it ends on its own.
+		fetch(server.url, { method: "DELETE", headers: { ...more, ...(token ? { "Authorization": "Bearer " + token } : {}) } }).catch(() => {});
+	}
+	return resultOf(answer);
+}
+
+function resultOf(answer) {
+	if (answer?.error) {
+		throw new Error(String(answer.error.message ?? "The server sent back an error.").slice(0, 500));
+	}
+	if (!answer || !("result" in answer)) {
+		throw new Error("The server's answer wasn't MCP.");
+	}
+	return answer.result;
+}
+
+// The answer with this id, from JSON or from an event stream. null when there's none.
+async function readMcp(reply, id) {
+	const type = reply.headers.get("Content-Type") ?? "";
+	if (!type.includes("text/event-stream")) {
+		return await reply.json().catch(() => null);
+	}
+	const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader();
+	let buffer = "";
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			buffer += value ?? "";
+			// Events end with an empty line.
+			const events = buffer.split(/\r?\n\r?\n/);
+			buffer = done ? "" : events.pop();
+			for (const event of events) {
+				const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).replace(/^ /, "")).join("\n");
+				try {
+					const message = JSON.parse(data);
+					if (message?.id === id && ("result" in message || "error" in message)) {
+						return message;
+					}
+				} catch {}
+			}
+			if (done) {
+				return null;
+			}
+		}
+	} finally {
+		reader.cancel().catch(() => {});
+	}
+}
+
+// Mcp-Method, Mcp-Name, and the Mcp-Param- headers that the tool's schema asks for with x-mcp-header.
+function requestHeaders(method, params, schema) {
+	const headers = { "Mcp-Method": method };
+	const name = params.name ?? params.uri;
+	if (typeof name === "string") {
+		headers["Mcp-Name"] = headerValue(name);
+	}
+	const walk = (properties, values) => {
+		for (const [key, property] of Object.entries(properties ?? {})) {
+			const value = values?.[key];
+			if (typeof property?.["x-mcp-header"] === "string" && value !== undefined && value !== null) {
+				headers["Mcp-Param-" + property["x-mcp-header"]] = headerValue(String(value));
+			}
+			if (property?.properties && value && typeof value === "object") {
+				walk(property.properties, value);
+			}
+		}
+	};
+	if (method === "tools/call") {
+		walk(schema?.properties, params.arguments);
+	}
+	return headers;
+}
+
+function headerValue(text) {
+	if (/^[\x20-\x7e]*$/.test(text) && text.trim() === text && !/^=\?base64\?.*\?=$/.test(text)) {
+		return text;
+	}
+	let letters = "";
+	for (const byte of new TextEncoder().encode(text)) {
+		letters += String.fromCharCode(byte);
+	}
+	return "=?base64?" + btoa(letters) + "?=";
+}
+
+// A tool whose x-mcp-header marks are against the rules is left out, as MCP asks.
+function validHeaders(schema) {
+	const seen = new Set();
+	const check = (properties) => Object.values(properties ?? {}).every((property) => {
+		const mark = property?.["x-mcp-header"];
+		if (mark !== undefined) {
+			if (typeof mark !== "string" || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(mark) || seen.has(mark.toLowerCase())
+				|| !["string", "integer", "boolean"].includes(property.type)) {
+				return false;
+			}
+			seen.add(mark.toLowerCase());
+		}
+		return check(property?.properties);
+	});
+	return check(schema?.properties);
+}
+
+// The MCP sign-in. Returns the address of the sign-in page of the server's authorization server.
+async function startMcpSignIn(env, request, server, returnTo) {
+	sealKeyOrFail(env);
+	const origin = new URL(request.url).origin;
+	const redirect = origin + "/mcp/callback";
+	// The server's 401 says where its metadata is, and which scopes it wants.
+	let challenge = "";
+	try {
+		const reply = await fetch(server.url, { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+			"MCP-Protocol-Version": MCP_VERSION, "Mcp-Method": "tools/list" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: {
+				"io.modelcontextprotocol/protocolVersion": MCP_VERSION, "io.modelcontextprotocol/clientInfo": MCP_CLIENT, "io.modelcontextprotocol/clientCapabilities": {} } } }),
+			signal: AbortSignal.timeout(MCP_TIMEOUT) });
+		challenge = reply.headers.get("WWW-Authenticate") ?? "";
+		await reply.body?.cancel();
+	} catch {}
+	const part = (name) => challenge.match(new RegExp(`${name}="([^"]*)"`))?.[1];
+	const address = new URL(server.url);
+	const places = [part("resource_metadata"),
+		`${address.origin}/.well-known/oauth-protected-resource${address.pathname === "/" ? "" : address.pathname}`,
+		`${address.origin}/.well-known/oauth-protected-resource`].filter(Boolean);
+	let resource = null;
+	for (const place of places) {
+		resource = await getJson(place);
+		if (resource?.authorization_servers?.length) {
+			break;
+		}
+	}
+	if (!resource?.authorization_servers?.length) {
+		throw problem(502, `${server.name} doesn't say where to sign in. It may need a token instead: remove it and add it again with one.`);
+	}
+	const issuer = resource.authorization_servers[0];
+	const authorization = await issuerMetadata(issuer);
+	if (!authorization?.authorization_endpoint || !authorization?.token_endpoint) {
+		throw problem(502, `The sign-in of ${server.name} at ${new URL(issuer).host} couldn't be found.`);
+	}
+	if (!(authorization.code_challenge_methods_supported ?? []).includes("S256")) {
+		throw problem(502, `The sign-in of ${server.name} doesn't support PKCE, which MCP needs, so Müllbot doesn't use it.`);
+	}
+	// A client id: Müllbot's metadata document if the server takes those, or one it registers for itself.
+	let client;
+	if (authorization.client_id_metadata_document_supported) {
+		client = { client_id: origin + "/mcp/client.json" };
+	} else if (authorization.registration_endpoint) {
+		const reply = await fetch(authorization.registration_endpoint, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			// The server picks the client id, so none is sent.
+			body: JSON.stringify({ ...clientMetadata(origin), client_id: undefined }),
+		});
+		const registered = await reply.json().catch(() => null);
+		if (!reply.ok || !registered?.client_id) {
+			throw problem(502, `${server.name} didn't register Müllbot for its sign-in (error ${reply.status}).`);
+		}
+		client = { client_id: registered.client_id, client_secret: registered.client_secret,
+			method: registered.token_endpoint_auth_method ?? (registered.client_secret ? "client_secret_basic" : "none") };
+	} else {
+		throw problem(502, `${server.name} only signs in apps it knows already. It may take a token instead: remove it and add it again with one.`);
+	}
+	const scope = part("scope") ?? (resource.scopes_supported ?? []).join(" ");
+	const state = randomText(32);
+	const verifier = randomText(32);
+	const now = Date.now();
+	const canonical = resourceOf(server.url);
+	await env.DB.batch([
+		env.DB.prepare("DELETE FROM mcp_states WHERE expires_at < ?").bind(now),
+		env.DB.prepare("INSERT INTO mcp_states (state_hash, server_id, verifier, details, return_to, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+			.bind(await sha256(state), server.id, verifier, await seal(env, JSON.stringify({
+				issuer: authorization.issuer ?? issuer, issParameter: Boolean(authorization.authorization_response_iss_parameter_supported),
+				tokenEndpoint: authorization.token_endpoint, client, scope, resource: canonical, redirect,
+			})), returnTo, now + MCP_STATE_MINUTES * 60000),
+	]);
+	const signIn = new URL(authorization.authorization_endpoint);
+	for (const [name, value] of Object.entries({
+		response_type: "code", client_id: client.client_id, redirect_uri: redirect, state, resource: canonical,
+		code_challenge: await challengeOf(verifier), code_challenge_method: "S256", ...(scope ? { scope } : {}),
+	})) {
+		signIn.searchParams.set(name, value);
+	}
+	return signIn.href;
+}
+
+function clientMetadata(origin) {
+	return {
+		client_id: origin + "/mcp/client.json",
+		client_name: "Müllbot",
+		client_uri: PAGES,
+		redirect_uris: [origin + "/mcp/callback"],
+		grant_types: ["authorization_code", "refresh_token"],
+		response_types: ["code"],
+		token_endpoint_auth_method: "none",
+	};
+}
+
+// The server's address as MCP's resource parameter: no # and no / at the end.
+function resourceOf(url) {
+	const address = new URL(url);
+	address.hash = "";
+	return address.href.replace(/\/$/, "");
+}
+
+// RFC 8414 and OpenID Connect discovery, in the order MCP gives.
+async function issuerMetadata(issuer) {
+	const address = new URL(issuer);
+	const path = address.pathname === "/" ? "" : address.pathname.replace(/\/$/, "");
+	const places = path
+		? [`${address.origin}/.well-known/oauth-authorization-server${path}`, `${address.origin}/.well-known/openid-configuration${path}`, `${address.origin}${path}/.well-known/openid-configuration`]
+		: [`${address.origin}/.well-known/oauth-authorization-server`, `${address.origin}/.well-known/openid-configuration`];
+	for (const place of places) {
+		const metadata = await getJson(place);
+		// The metadata has to be the issuer's own.
+		if (metadata?.issuer === issuer || metadata?.issuer === issuer.replace(/\/$/, "")) {
+			return metadata;
+		}
+	}
+	return null;
+}
+
+async function getJson(url) {
+	try {
+		const reply = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(MCP_TIMEOUT) });
+		return reply.ok ? await reply.json() : null;
+	} catch {
+		return null;
+	}
+}
+
+// The sign-in page sends the browser here. It needs no session: the state says whose sign-in it was.
+async function mcpCallback(request, env) {
+	const address = new URL(request.url);
+	const state = address.searchParams.get("state") ?? "";
+	const saved = state && await env.DB.prepare("SELECT * FROM mcp_states WHERE state_hash = ?").bind(await sha256(state)).first();
+	if (!saved || saved.expires_at < Date.now()) {
+		return new Response("This sign-in ran out or was already used. Go back to Müllbot and sign in again.", { status: 400 });
+	}
+	await env.DB.prepare("DELETE FROM mcp_states WHERE state_hash = ?").bind(saved.state_hash).run();
+	const back = (result) => Response.redirect(saved.return_to.split("#")[0] + "#mcp=" + result, 302);
+	const details = JSON.parse(await unseal(env, saved.details));
+	// RFC 9207: the answer has to come from the authorization server that the sign-in started at.
+	const iss = address.searchParams.get("iss");
+	if ((iss !== null && iss !== details.issuer) || (iss === null && details.issParameter)) {
+		return back("failed");
+	}
+	const code = address.searchParams.get("code");
+	if (!code) {
+		return back(address.searchParams.get("error") === "access_denied" ? "declined" : "failed");
+	}
+	const tokens = await askToken(details, { grant_type: "authorization_code", code, redirect_uri: details.redirect, code_verifier: saved.verifier });
+	if (!tokens) {
+		return back("failed");
+	}
+	const server = await env.DB.prepare("SELECT * FROM mcp_servers WHERE id = ?").bind(saved.server_id).first();
+	if (!server) {
+		return back("failed");
+	}
+	const secret = await seal(env, JSON.stringify({ ...tokens, details }));
+	await env.DB.prepare("UPDATE mcp_servers SET auth = 'oauth', secret = ? WHERE id = ?").bind(secret, server.id).run();
+	const shown = await refreshTools(env, { ...server, auth: "oauth", secret });
+	return back(shown.status === "ready" ? "connected" : "failed");
+}
+
+// Returns { access_token, refresh_token, expires_at } or null.
+async function askToken(details, fields) {
+	const { client } = details;
+	const headers = { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" };
+	const body = new URLSearchParams({ ...fields, resource: details.resource, client_id: client.client_id });
+	if (client.client_secret && client.method === "client_secret_basic") {
+		headers["Authorization"] = "Basic " + btoa(encodeURIComponent(client.client_id) + ":" + encodeURIComponent(client.client_secret));
+	} else if (client.client_secret) {
+		body.set("client_secret", client.client_secret);
+	}
+	try {
+		const reply = await fetch(details.tokenEndpoint, { method: "POST", headers, body, signal: AbortSignal.timeout(MCP_TIMEOUT) });
+		const tokens = await reply.json().catch(() => null);
+		if (!reply.ok || !tokens?.access_token) {
+			return null;
+		}
+		return {
+			access_token: tokens.access_token,
+			refresh_token: tokens.refresh_token ?? fields.refresh_token,
+			expires_at: tokens.expires_in ? Date.now() + Number(tokens.expires_in) * 1000 : null,
+		};
+	} catch {
+		return null;
+	}
+}
+
+// Uses the refresh token when the access token has run out, or is about to.
+async function freshToken(env, server, secret) {
+	if (!secret.expires_at || secret.expires_at > Date.now() + 60000) {
+		return secret;
+	}
+	const tokens = secret.refresh_token && await askToken(secret.details, { grant_type: "refresh_token", refresh_token: secret.refresh_token });
+	if (!tokens) {
+		throw new SignInNeeded();
+	}
+	const renewed = { ...tokens, details: secret.details };
+	await env.DB.prepare("UPDATE mcp_servers SET secret = ? WHERE id = ?").bind(await seal(env, JSON.stringify(renewed)), server.id).run();
+	return renewed;
+}
+
+async function challengeOf(verifier) {
+	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+	return btoa(String.fromCharCode(...hash)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function sealKeyOrFail(env) {
+	if ((env.TOKEN_KEY ?? "").trim().length < 32) {
+		throw problem(500, "TOKEN_KEY is missing in the Worker, or shorter than 32 characters, so connectors can't keep their tokens.");
+	}
+}
+
+// Encrypts a token with AES-GCM and a key made from TOKEN_KEY. The result is the IV and the ciphertext, in base64.
+async function tokenKey(env) {
+	const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((env.TOKEN_KEY ?? "").trim()));
+	return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function seal(env, text) {
+	const iv = crypto.getRandomValues(new Uint8Array(12));
+	const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await tokenKey(env), new TextEncoder().encode(text)));
+	let letters = "";
+	for (const byte of [...iv, ...sealed]) {
+		letters += String.fromCharCode(byte);
+	}
+	return btoa(letters);
+}
+
+async function unseal(env, text) {
+	const bytes = Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+	try {
+		return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, await tokenKey(env), bytes.slice(12)));
+	} catch {
+		throw problem(500, "A connector's token can't be decrypted. TOKEN_KEY may have changed, so sign in to it again.");
+	}
 }
 
 // The pages show what's in "worker" as it is.
