@@ -35,3 +35,14 @@ CREATE TABLE IF NOT EXISTS prompts (
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (user_id, id)
 );
+
+-- The account's documents, as text. The page makes a document's id. size is in bytes.
+CREATE TABLE IF NOT EXISTS documents (
+	id TEXT NOT NULL,
+	user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	text TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	PRIMARY KEY (user_id, id)
+);

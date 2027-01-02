@@ -1,4 +1,4 @@
-// A Cloudflare Worker for Müllbot. It keeps the accounts and their saved prompts in a D1 database,
+// A Cloudflare Worker for Müllbot. It keeps the accounts, their saved prompts and their documents in a D1 database,
 // passes LLM requests on to OpenRouter with the right key for each account, reads and edits this
 // repository on GitHub, and serves experimental builds of any branch behind its own page's
 // password. The keys and the token never reach the browser.
@@ -154,6 +154,10 @@ async function answer(pathname, request, env) {
 	if (promptId && request.method === "DELETE") {
 		await env.DB.prepare("DELETE FROM prompts WHERE user_id = ? AND id = ?").bind(user.id, promptId).run();
 		return Response.json({ ok: true });
+	}
+
+	if (pathname === "/docs" || pathname.startsWith("/docs/")) {
+		return documents(pathname, request, env, user);
 	}
 
 	if (pathname === "/admin/accounts" || pathname.startsWith("/admin/accounts/")) {
@@ -674,6 +678,133 @@ function toBase64(text) {
 		letters += String.fromCharCode(byte);
 	}
 	return btoa(letters);
+}
+
+// Documents. Each account keeps text files in D1, and a chat with Use documents on can list, search and read
+// them with the tools below. The page runs the tools by asking /docs/call.
+
+// A D1 row can hold 2 MB, and a document's text is kept in one row.
+const LARGEST_DOCUMENT = 1000000;
+const MOST_DOCUMENTS = 200;
+// How much of a document one read_document gives the model, in characters. It asks again for the rest.
+const READ_PART = 40000;
+// How many places search_documents gives back, and how much text around each.
+const MOST_MATCHES = 12;
+const AROUND = 300;
+
+const DOC_TOOLS = [
+	{
+		label: "Looking at your documents",
+		tool: docTool("list_documents", "Lists the documents the user added to their Müllbot account, with each one's id, name and size.", {}),
+	},
+	{
+		label: "Searching your documents",
+		tool: docTool("search_documents", "Searches the text of the user's documents for words and gives back the places that have them, "
+			+ "with the document's id and name. Use it to find what to read.", {
+			query: { type: "string", description: "The words to look for. A place matches when it has all of them, in any case" },
+		}),
+	},
+	{
+		label: "Reading a document",
+		tool: docTool("read_document", `Gives back the text of one of the user's documents, ${READ_PART} characters at a time.`, {
+			id: { type: "string", description: "The document's id, from list_documents or search_documents" },
+			start: { type: "integer", description: "Where to start, in characters. 0 is the beginning, and the answer says where the next part starts" },
+		}, ["id"]),
+	},
+];
+
+function docTool(name, description, properties, required = Object.keys(properties)) {
+	return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
+}
+
+async function documents(pathname, request, env, user) {
+	const route = request.method + " " + pathname;
+	if (route === "GET /docs") {
+		const { results } = await env.DB.prepare("SELECT id, name, size, updated_at FROM documents WHERE user_id = ? ORDER BY name")
+			.bind(user.id).all();
+		return Response.json({ documents: results });
+	}
+	if (route === "GET /docs/tools") {
+		return Response.json({ tools: DOC_TOOLS });
+	}
+	if (route === "POST /docs/call") {
+		const { name, arguments: input } = await readJson(request);
+		return Response.json({ result: await useDocTool(env, user, name, input && typeof input === "object" ? input : {}) });
+	}
+	const id = pathname.match(/^\/docs\/([A-Za-z0-9-]{1,64})$/)?.[1];
+	if (id && request.method === "PUT") {
+		const { name, text } = await readJson(request);
+		if (typeof name !== "string" || !name.trim() || name.length > 200 || typeof text !== "string") {
+			return problem(400, "A document needs a name of up to 200 characters, and its text.");
+		}
+		const size = new TextEncoder().encode(text).length;
+		if (size > LARGEST_DOCUMENT) {
+			return problem(413, `${name} is bigger than ${LARGEST_DOCUMENT / 1000000} MB, so it can't be added.`);
+		}
+		const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM documents WHERE user_id = ? AND id != ?").bind(user.id, id).first();
+		if (count >= MOST_DOCUMENTS) {
+			return problem(400, `An account can have ${MOST_DOCUMENTS} documents. Delete one first.`);
+		}
+		await env.DB.prepare("INSERT INTO documents (id, user_id, name, text, size, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+			+ "ON CONFLICT (user_id, id) DO UPDATE SET name = excluded.name, text = excluded.text, size = excluded.size, updated_at = excluded.updated_at")
+			.bind(id, user.id, name.trim(), text, size, Date.now()).run();
+		return Response.json({ ok: true });
+	}
+	if (id && request.method === "DELETE") {
+		await env.DB.prepare("DELETE FROM documents WHERE user_id = ? AND id = ?").bind(user.id, id).run();
+		return Response.json({ ok: true });
+	}
+	return problem(404, "The Worker doesn't know this request.");
+}
+
+// Returns the text the model gets. A mistake is said in that text too, so the model can try again.
+async function useDocTool(env, user, name, input) {
+	if (name === "list_documents") {
+		const { results } = await env.DB.prepare("SELECT id, name, size FROM documents WHERE user_id = ? ORDER BY name").bind(user.id).all();
+		return results.length ? results.map(({ id, name, size }) => `${id}  ${name}  (${size.toLocaleString("en-US")} bytes)`).join("\n")
+			: "The user hasn't added any documents yet. They can add them on their account page.";
+	}
+	if (name === "search_documents") {
+		const words = String(input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+		if (!words.length) {
+			return "Give the words to look for in query.";
+		}
+		const { results } = await env.DB.prepare("SELECT id, name, text FROM documents WHERE user_id = ?").bind(user.id).all();
+		const found = [];
+		for (const document of results) {
+			const lower = document.text.toLowerCase();
+			let from = 0;
+			// Each place where the first word is, with the other words within AROUND characters of it.
+			while (found.length < MOST_MATCHES) {
+				const at = lower.indexOf(words[0], from);
+				if (at === -1) {
+					break;
+				}
+				const start = Math.max(0, at - AROUND);
+				const end = Math.min(lower.length, at + words[0].length + AROUND);
+				if (words.every((word) => lower.slice(start, end).includes(word))) {
+					found.push(`[${document.id}  ${document.name}, at character ${start}]\n${document.text.slice(start, end)}`);
+					from = end;
+				} else {
+					from = at + words[0].length;
+				}
+			}
+		}
+		return found.length ? found.join("\n\n") : `None of the documents has ${words.join(" and ")} close together. Try fewer or other words.`;
+	}
+	if (name === "read_document") {
+		const document = typeof input.id === "string"
+			&& await env.DB.prepare("SELECT name, text FROM documents WHERE user_id = ? AND id = ?").bind(user.id, input.id.trim()).first();
+		if (!document) {
+			return "There's no document with that id. list_documents gives the ids.";
+		}
+		const start = Math.max(0, Math.floor(Number(input.start) || 0));
+		const part = document.text.slice(start, start + READ_PART);
+		const next = start + part.length;
+		return `${document.name}, characters ${start} to ${next} of ${document.text.length}:\n\n${part}`
+			+ (next < document.text.length ? `\n\n[The document goes on. Read on with start ${next}.]` : "");
+	}
+	return `There's no tool ${name}.`;
 }
 
 // The pages show what's in "worker" as it is.

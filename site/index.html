@@ -62,6 +62,10 @@
 	#account .password { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 	#account .dots { flex: 1; width: auto; display: block; color: #b8b8b8; letter-spacing: 0.15em; }
 	#passwordFields { display: flex; flex-direction: column; gap: 12px; }
+	#docsList { margin: 0; padding: 0; list-style: none; }
+	#docsList li { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
+	#docsList li > span { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#docsList small { font-size: 14px; color: #b8b8b8; }
 	#accountList { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
 	#accountList li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
 	#accountList li > span { flex: 1 1 160px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -546,6 +550,14 @@
 				<p id="accountProblem" class="problem" role="alert" hidden></p>
 				<div class="buttons"><button class="main">Save</button><button id="logOut" type="button" class="plain delete">Log out</button></div>
 			</form>
+			<div id="docsPart" class="group">
+				<h2 class="heading">Documents</h2>
+				<p class="note">Text files that chats with Use documents on can search and read: Markdown, plain text, CSV or JSON, up to 1 MB each.</p>
+				<p id="docsProblem" class="problem" role="alert" hidden></p>
+				<ul id="docsList"></ul>
+				<div class="buttons"><button id="addDocs" type="button" class="plain">Add files</button></div>
+				<input id="docsInput" type="file" multiple accept=".md,.markdown,.txt,.csv,.json,text/*,application/json" hidden>
+			</div>
 			<div id="adminPart" class="group" hidden>
 				<h2 class="heading">Accounts</h2>
 				<p class="note">Pick each account's key: its own keys, a key you made for it on OpenRouter, or free models only.</p>
@@ -1062,6 +1074,7 @@
 		get("accountProblem").hidden = true;
 		accounts = null;
 		goTo("account");
+		loadDocs();
 		if (me.admin) {
 			loadAccounts();
 		}
@@ -1103,6 +1116,60 @@
 		}
 		show();
 		showToast("Saved");
+	}
+
+	// The account's documents, as [{ id, name, size }], or { error }, or null before they've loaded.
+	let docs = null;
+
+	async function loadDocs() {
+		const { body, error } = await askAccount("/docs");
+		docs = error ? { error } : body.documents;
+		showDocs();
+	}
+
+	function showDocs(problem) {
+		const text = problem ?? docs?.error ?? "";
+		get("docsProblem").textContent = text;
+		get("docsProblem").hidden = !text;
+		if (!Array.isArray(docs)) {
+			get("docsList").replaceChildren();
+			return;
+		}
+		get("docsList").replaceChildren(...docs.map((doc) => {
+			const row = document.createElement("li");
+			const about = document.createElement("span");
+			about.append(element("b", "", doc.name), element("small", "", sizeText(doc.size)));
+			row.append(about, button("plain delete", "Delete", () => confirm(`Delete ${doc.name} from your documents?`, "Delete", async () => {
+				const { error } = await askAccount("/docs/" + doc.id, "DELETE");
+				error ? showDocs(error) : loadDocs();
+			})));
+			return row;
+		}));
+	}
+
+	function sizeText(size) {
+		return size < 1000 ? size + " bytes" : size < 1000000 ? Math.round(size / 1000) + " KB" : (size / 1000000).toFixed(1) + " MB";
+	}
+
+	// Adds each picked file as a document. A file with the same name as one that's there replaces it.
+	async function addDocs(files) {
+		for (const file of files) {
+			let text;
+			try {
+				text = await file.text();
+			} catch {
+				showDocs(`${file.name} couldn't be read.`);
+				return;
+			}
+			const id = (Array.isArray(docs) && docs.find(({ name }) => name === file.name)?.id) || crypto.randomUUID();
+			const { error } = await askAccount("/docs/" + id, "PUT", { name: file.name, text });
+			if (error) {
+				showDocs(error);
+				return;
+			}
+			showToast("Added " + file.name);
+		}
+		loadDocs();
 	}
 
 	// For the admin account: every account and its key.
@@ -3514,6 +3581,12 @@
 		}
 	});
 	get("logOut").addEventListener("click", logOut);
+	get("addDocs").addEventListener("click", () => get("docsInput").click());
+	get("docsInput").addEventListener("change", () => {
+		const files = [...get("docsInput").files];
+		get("docsInput").value = "";
+		addDocs(files);
+	});
 	get("openModels").addEventListener("click", () => {
 		get("search").value = "";
 		goTo("models");
