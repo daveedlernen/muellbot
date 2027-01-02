@@ -62,6 +62,10 @@
 	#account .password { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 	#account .dots { flex: 1; width: auto; display: block; color: #b8b8b8; letter-spacing: 0.15em; }
 	#passwordFields { display: flex; flex-direction: column; gap: 12px; }
+	#docsList { margin: 0; padding: 0; list-style: none; }
+	#docsList li { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
+	#docsList li > span { flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#docsList small { font-size: 14px; color: #b8b8b8; }
 	#accountList { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
 	#accountList li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
 	#accountList li > span { flex: 1 1 160px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -546,6 +550,17 @@
 				<p id="accountProblem" class="problem" role="alert" hidden></p>
 				<div class="buttons"><button class="main">Save</button><button id="logOut" type="button" class="plain delete">Log out</button></div>
 			</form>
+			<div id="docsPart" class="group">
+				<h2 class="heading">Google Drive</h2>
+				<p id="googleNote" class="note">Connect Google Drive, then pick the files that chats with Use documents on can search and read. Müllbot can only see the files picked here.</p>
+				<p id="docsProblem" class="problem" role="alert" hidden></p>
+				<ul id="docsList"></ul>
+				<div class="buttons">
+					<button id="googleConnect" type="button" class="plain">Connect Google Drive</button>
+					<button id="googlePick" type="button" class="plain" hidden>Pick files</button>
+					<button id="googleDisconnect" type="button" class="plain delete" hidden>Disconnect</button>
+				</div>
+			</div>
 			<div id="adminPart" class="group" hidden>
 				<h2 class="heading">Accounts</h2>
 				<p class="note">Pick each account's key: its own keys, a key you made for it on OpenRouter, or free models only.</p>
@@ -1062,6 +1077,7 @@
 		get("accountProblem").hidden = true;
 		accounts = null;
 		goTo("account");
+		loadGoogle();
 		if (me.admin) {
 			loadAccounts();
 		}
@@ -1103,6 +1119,131 @@
 		}
 		show();
 		showToast("Saved");
+	}
+
+	// The account's Google Drive, as { connected, email, docs }, or { error }, or null before it has loaded.
+	let drive = null;
+	let picker = null;   // the promise of the Google Picker's script, once it's asked for
+	let googleNotice;    // what to show once Google Drive has loaded, after coming back from Google's sign-in
+
+	const KINDS = {
+		"application/vnd.google-apps.document": "Google Doc",
+		"application/vnd.google-apps.spreadsheet": "Google Sheet, first sheet",
+		"application/vnd.google-apps.presentation": "Google Slides",
+	};
+
+	async function loadGoogle() {
+		const { body, error } = await askAccount("/google");
+		drive = error ? { error } : body;
+		showGoogle(googleNotice);
+		googleNotice = undefined;
+	}
+
+	function showGoogle(problem) {
+		const text = problem ?? drive?.error ?? "";
+		get("docsProblem").textContent = text;
+		get("docsProblem").hidden = !text;
+		const connected = Boolean(drive?.connected);
+		get("googleConnect").hidden = connected;
+		get("googlePick").hidden = !connected;
+		get("googleDisconnect").hidden = !connected;
+		get("googleNote").textContent = connected
+			? `Connected as ${drive.email || "a Google account"}. Chats with Use documents on can search and read the files below, and nothing else in the Drive.`
+			: "Connect Google Drive, then pick the files that chats with Use documents on can search and read. Müllbot can only see the files picked here.";
+		get("docsList").replaceChildren(...(connected ? drive.docs : []).map((doc) => {
+			const row = document.createElement("li");
+			const about = document.createElement("span");
+			about.append(element("b", "", doc.name), element("small", "", KINDS[doc.mimeType] ?? doc.mimeType));
+			row.append(about, button("plain", "Remove", async () => {
+				const { error } = await askAccount("/google/docs/" + encodeURIComponent(doc.id), "DELETE");
+				error ? showGoogle(error) : loadGoogle();
+			}));
+			return row;
+		}));
+	}
+
+	// Opens Google's sign-in. Google comes back to this page with #google= and how it went.
+	async function connectGoogle() {
+		const { body, error } = await askAccount("/google/start", "POST", { returnTo: location.href.split("#")[0] });
+		if (error) {
+			return showGoogle(error);
+		}
+		location.href = body.url;
+	}
+
+	function loadPicker() {
+		picker ??= new Promise((done, failed) => {
+			const script = document.createElement("script");
+			script.src = "https://apis.google.com/js/api.js";
+			script.onload = () => gapi.load("picker", { callback: done, onerror: failed });
+			script.onerror = failed;
+			document.head.append(script);
+		}).catch(() => {
+			picker = null;
+			throw new Error("The Google Picker didn't load.");
+		});
+		return picker;
+	}
+
+	// The Picker needs an access token, which the Worker makes for an hour and for drive.file only.
+	async function pickGoogle() {
+		const { body, error } = await askAccount("/google/token", "POST");
+		if (error) {
+			loadGoogle();
+			return showGoogle(error);
+		}
+		try {
+			await loadPicker();
+		} catch (problem) {
+			return showGoogle(problem.message);
+		}
+		// Only the kinds of file that can be read.
+		const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true)
+			.setMimeTypes([...Object.keys(KINDS), "text/plain", "text/markdown", "text/csv", "application/json"].join(","));
+		new google.picker.PickerBuilder()
+			.addView(view)
+			.enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+			.setOAuthToken(body.accessToken)
+			.setDeveloperKey(body.apiKey)
+			.setAppId(body.appId)
+			.setCallback(async (data) => {
+				if (data.action !== google.picker.Action.PICKED) {
+					return;
+				}
+				const docs = data.docs.map(({ id, name, mimeType }) => ({ id, name, mimeType }));
+				const { error } = await askAccount("/google/docs", "PUT", { docs });
+				if (error) {
+					return showGoogle(error);
+				}
+				showToast(docs.length === 1 ? "Added " + docs[0].name : `Added ${docs.length} files`);
+				loadGoogle();
+			})
+			.build()
+			.setVisible(true);
+	}
+
+	// What Google's sign-in came back with.
+	const GOOGLE_RESULTS = {
+		connected: "Google Drive is connected. Pick files to use them in chats.",
+		declined: "Google Drive wasn't connected, because the access was declined on Google's page.",
+		noaccess: "Google Drive wasn't connected, because the box for Drive files wasn't ticked on Google's page.",
+		failed: "Google Drive couldn't be connected. Try again.",
+	};
+
+	function checkGoogleReturn() {
+		const result = location.hash.match(/^#google=(\w+)$/)?.[1];
+		if (!result) {
+			return;
+		}
+		history.replaceState(null, "", location.pathname + location.search);
+		if (loadMe()) {
+			if (result === "connected") {
+				showToast(GOOGLE_RESULTS.connected);
+			} else {
+				googleNotice = GOOGLE_RESULTS[result] ?? GOOGLE_RESULTS.failed;
+			}
+			openAccount();
+		}
 	}
 
 	// For the admin account: every account and its key.
@@ -3514,6 +3655,12 @@
 		}
 	});
 	get("logOut").addEventListener("click", logOut);
+	get("googleConnect").addEventListener("click", connectGoogle);
+	get("googlePick").addEventListener("click", pickGoogle);
+	get("googleDisconnect").addEventListener("click", () => confirm("Disconnect Google Drive? Chats can't use its files until it's connected again.", "Disconnect", async () => {
+		const { error } = await askAccount("/google", "DELETE");
+		error ? showGoogle(error) : loadGoogle();
+	}));
 	get("openModels").addEventListener("click", () => {
 		get("search").value = "";
 		goTo("models");
@@ -3933,7 +4080,7 @@
 
 	open(null);
 	loadUsage();
-	loadAccount().then(syncPrompts);
+	loadAccount().then(syncPrompts).then(checkGoogleReturn);
 	loadAllModels();
 </script>
 </html>

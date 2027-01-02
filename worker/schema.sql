@@ -35,3 +35,30 @@ CREATE TABLE IF NOT EXISTS prompts (
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (user_id, id)
 );
+
+-- Google Drive. refresh_token is encrypted with the Worker's TOKEN_KEY. email is the Google account's.
+CREATE TABLE IF NOT EXISTS google_links (
+	user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+	refresh_token TEXT NOT NULL,
+	email TEXT,
+	connected_at INTEGER NOT NULL
+);
+
+-- A sign-in at Google that hasn't come back yet. Only the SHA-256 hash of its state is kept.
+CREATE TABLE IF NOT EXISTS google_states (
+	state_hash TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+	verifier TEXT NOT NULL,
+	return_to TEXT NOT NULL,
+	expires_at INTEGER NOT NULL
+);
+
+-- The files picked with the Google Picker. Müllbot can read only these.
+CREATE TABLE IF NOT EXISTS google_docs (
+	user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+	file_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	mime_type TEXT NOT NULL,
+	added_at INTEGER NOT NULL,
+	PRIMARY KEY (user_id, file_id)
+);

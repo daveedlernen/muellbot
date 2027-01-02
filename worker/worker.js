@@ -16,6 +16,11 @@
 //   INVITE_CODE       what a new account needs to be made
 //   ADMIN             the username of the admin account, which picks each account's key
 //   EDITORS           the usernames that can use the editing tools, separated by commas
+//   GOOGLE_CLIENT_ID      the OAuth client of Müllbot's Google Cloud project, a "Web application" client
+//   GOOGLE_CLIENT_SECRET  that client's secret
+//   GOOGLE_API_KEY        a browser API key of the same project, for the Google Picker
+//   GOOGLE_APP_ID         the project's number, which the Picker also needs
+//   TOKEN_KEY             at least 32 random characters. Google's tokens are kept in D1 encrypted with it
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
@@ -47,6 +52,17 @@ export default {
 		}
 		if (pathname.startsWith("/build/") && pathname !== "/build/status" && request.method === "GET") {
 			return serveBuild(request, env);
+		}
+		// Google sends the browser here after its sign-in, so the answer is a page or a redirect.
+		if (pathname === "/google/callback" && request.method === "GET") {
+			try {
+				return await googleCallback(request, env);
+			} catch (error) {
+				if (!(error instanceof Response)) {
+					throw error;
+				}
+				return new Response((await error.json()).worker, { status: error.status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+			}
 		}
 
 		let reply;
@@ -154,6 +170,20 @@ async function answer(pathname, request, env) {
 	if (promptId && request.method === "DELETE") {
 		await env.DB.prepare("DELETE FROM prompts WHERE user_id = ? AND id = ?").bind(user.id, promptId).run();
 		return Response.json({ ok: true });
+	}
+
+	if (pathname === "/google" || pathname.startsWith("/google/")) {
+		return google(pathname, request, env, user);
+	}
+	if (route === "GET /docs/tools") {
+		if (!await googleLink(env, user)) {
+			return problem(400, "Connect Google Drive on the account page first.");
+		}
+		return Response.json({ tools: DOC_TOOLS });
+	}
+	if (route === "POST /docs/call") {
+		const { name, arguments: input } = await readJson(request);
+		return Response.json({ result: await useDocTool(env, user, name, input && typeof input === "object" ? input : {}) });
 	}
 
 	if (pathname === "/admin/accounts" || pathname.startsWith("/admin/accounts/")) {
@@ -674,6 +704,350 @@ function toBase64(text) {
 		letters += String.fromCharCode(byte);
 	}
 	return btoa(letters);
+}
+
+// Google Drive. An account can connect its Google account, and then pick Google Docs, Sheets, Slides or text
+// files with the Google Picker. Müllbot asks only for drive.file, so it can read the files that were picked
+// and nothing else in the Drive. A chat with Use documents on gets tools to list, search and read them.
+//
+// Connecting: the page asks /google/start for Google's address and opens it. After the yes on Google's page,
+// Google sends the browser to /google/callback with a code, and the Worker trades the code for a refresh
+// token, which it keeps in D1 encrypted with TOKEN_KEY. The page never gets the refresh token. For the Picker
+// it gets an access token for drive.file that lasts an hour.
+
+const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
+const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
+const DRIVE = "https://www.googleapis.com/drive/v3/files";
+const GOOGLE_SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
+// How long the sign-in at Google may take.
+const GOOGLE_STATE_MINUTES = 15;
+const MOST_GOOGLE_DOCS = 100;
+// How much of a document one read_document gives the model, in characters. It asks again for the rest.
+const READ_PART = 40000;
+// How many places search_documents gives back, and how much text around each.
+const MOST_MATCHES = 12;
+const AROUND = 300;
+// How each kind of Google file is read, as the type it's exported to. Other files are read as they are,
+// when they're text.
+const EXPORTS = {
+	"application/vnd.google-apps.document": "text/markdown",
+	"application/vnd.google-apps.spreadsheet": "text/csv",
+	"application/vnd.google-apps.presentation": "text/plain",
+};
+
+const DOC_TOOLS = [
+	{
+		label: "Looking at your documents",
+		tool: docTool("list_documents", "Lists the Google Drive files the user picked for Müllbot, with each one's id and name.", {}),
+	},
+	{
+		label: "Searching your documents",
+		tool: docTool("search_documents", "Searches the text of the user's picked Google Drive files for words and gives back the places "
+			+ "that have them, with the file's id and name. Use it to find what to read. A spreadsheet is searched in its first sheet.", {
+			query: { type: "string", description: "The words to look for. A place matches when it has all of them, in any case" },
+		}),
+	},
+	{
+		label: "Reading a document",
+		tool: docTool("read_document", `Gives back the text of one of the user's picked Google Drive files, ${READ_PART} characters at a time. `
+			+ "A Google Doc comes as Markdown, and a spreadsheet's first sheet as CSV.", {
+			id: { type: "string", description: "The file's id, from list_documents or search_documents" },
+			start: { type: "integer", description: "Where to start, in characters. 0 is the beginning, and the answer says where the next part starts" },
+		}, ["id"]),
+	},
+];
+
+function docTool(name, description, properties, required = Object.keys(properties)) {
+	return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
+}
+
+function googleConfig(env) {
+	const config = {
+		clientId: (env.GOOGLE_CLIENT_ID ?? "").trim(),
+		clientSecret: (env.GOOGLE_CLIENT_SECRET ?? "").trim(),
+		apiKey: (env.GOOGLE_API_KEY ?? "").trim(),
+		appId: (env.GOOGLE_APP_ID ?? "").trim(),
+	};
+	const missing = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_API_KEY", "GOOGLE_APP_ID"].filter((name, i) => !Object.values(config)[i]);
+	if ((env.TOKEN_KEY ?? "").trim().length < 32) {
+		missing.push("TOKEN_KEY (32 characters or more)");
+	}
+	if (missing.length) {
+		throw problem(500, "Google Drive isn't set up in the Worker yet. It needs " + missing.join(", ") + ".");
+	}
+	return config;
+}
+
+// Where Google sends the browser back to, on the Worker's own address.
+function callbackAddress(request) {
+	return new URL(request.url).origin + "/google/callback";
+}
+
+async function google(pathname, request, env, user) {
+	const route = request.method + " " + pathname;
+	if (route === "GET /google") {
+		const link = await googleLink(env, user);
+		const { results } = await env.DB.prepare("SELECT file_id AS id, name, mime_type AS mimeType FROM google_docs WHERE user_id = ? ORDER BY name")
+			.bind(user.id).all();
+		return Response.json({ connected: Boolean(link), email: link?.email ?? "", docs: link ? results : [] });
+	}
+	if (route === "POST /google/start") {
+		const { clientId } = googleConfig(env);
+		const { returnTo } = await readJson(request);
+		const origin = new URL(request.url).origin;
+		// Only Müllbot's own pages, so the sign-in can't send anyone elsewhere.
+		if (typeof returnTo !== "string" || !(returnTo.startsWith(PAGES + "/") || returnTo.startsWith(origin + "/build/"))) {
+			return problem(400, "Connecting only works from Müllbot's own page.");
+		}
+		const state = randomText(32);
+		const verifier = randomText(32);
+		const now = Date.now();
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM google_states WHERE expires_at < ?").bind(now),
+			env.DB.prepare("INSERT INTO google_states (state_hash, user_id, verifier, return_to, expires_at) VALUES (?, ?, ?, ?, ?)")
+				.bind(await sha256(state), user.id, verifier, returnTo, now + GOOGLE_STATE_MINUTES * 60000),
+		]);
+		const address = new URL(GOOGLE_AUTH);
+		address.search = new URLSearchParams({
+			client_id: clientId,
+			redirect_uri: callbackAddress(request),
+			response_type: "code",
+			scope: GOOGLE_SCOPES,
+			// Offline and consent, so Google gives a refresh token every time.
+			access_type: "offline",
+			prompt: "consent",
+			include_granted_scopes: "false",
+			state,
+			code_challenge: await challengeOf(verifier),
+			code_challenge_method: "S256",
+		});
+		return Response.json({ url: address.href });
+	}
+	if (route === "POST /google/token") {
+		const { apiKey, appId } = googleConfig(env);
+		return Response.json({ accessToken: await googleAccess(env, user), apiKey, appId });
+	}
+	if (route === "PUT /google/docs") {
+		const { docs } = await readJson(request);
+		if (!await googleLink(env, user)) {
+			return problem(400, "Connect Google Drive first.");
+		}
+		if (!Array.isArray(docs) || !docs.every((doc) => typeof doc?.id === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(doc.id)
+			&& typeof doc.name === "string" && typeof doc.mimeType === "string")) {
+			return problem(400, "Each picked file needs its id, name and type.");
+		}
+		const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM google_docs WHERE user_id = ?").bind(user.id).first();
+		if (count + docs.length > MOST_GOOGLE_DOCS) {
+			return problem(400, `An account can have ${MOST_GOOGLE_DOCS} Google files picked. Remove some first.`);
+		}
+		const now = Date.now();
+		if (docs.length) {
+			await env.DB.batch(docs.map(({ id, name, mimeType }) => env.DB.prepare("INSERT INTO google_docs (user_id, file_id, name, mime_type, added_at) "
+				+ "VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, file_id) DO UPDATE SET name = excluded.name, mime_type = excluded.mime_type")
+				.bind(user.id, id, name.slice(0, 300), mimeType.slice(0, 200), now)));
+		}
+		return Response.json({ ok: true });
+	}
+	const fileId = pathname.match(/^\/google\/docs\/([A-Za-z0-9_-]{1,200})$/)?.[1];
+	if (fileId && request.method === "DELETE") {
+		await env.DB.prepare("DELETE FROM google_docs WHERE user_id = ? AND file_id = ?").bind(user.id, fileId).run();
+		return Response.json({ ok: true });
+	}
+	if (route === "DELETE /google") {
+		const link = await googleLink(env, user);
+		if (link) {
+			// Google ends the access too. If it doesn't answer, the token is deleted here anyway.
+			try {
+				await fetch(GOOGLE_REVOKE, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({ token: await unseal(env, link.refresh_token) }) });
+			} catch {}
+		}
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM google_links WHERE user_id = ?").bind(user.id),
+			env.DB.prepare("DELETE FROM google_docs WHERE user_id = ?").bind(user.id),
+		]);
+		return Response.json({ ok: true });
+	}
+	return problem(404, "The Worker doesn't know this request.");
+}
+
+// Google sends the browser here after the sign-in. It needs no session: the state says whose sign-in it was.
+async function googleCallback(request, env) {
+	const address = new URL(request.url);
+	const state = address.searchParams.get("state") ?? "";
+	const saved = state && await env.DB.prepare("SELECT * FROM google_states WHERE state_hash = ?").bind(await sha256(state)).first();
+	if (!saved || saved.expires_at < Date.now()) {
+		return new Response("This sign-in ran out or was already used. Go back to Müllbot and connect Google Drive again.", { status: 400 });
+	}
+	await env.DB.prepare("DELETE FROM google_states WHERE state_hash = ?").bind(saved.state_hash).run();
+	const back = (result) => Response.redirect(saved.return_to.split("#")[0] + "#google=" + result, 302);
+	const code = address.searchParams.get("code");
+	if (!code) {
+		return back(address.searchParams.get("error") === "access_denied" ? "declined" : "failed");
+	}
+	const { clientId, clientSecret } = googleConfig(env);
+	const reply = await fetch(GOOGLE_TOKEN, {
+		method: "POST",
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams({
+			code, client_id: clientId, client_secret: clientSecret, redirect_uri: callbackAddress(request),
+			grant_type: "authorization_code", code_verifier: saved.verifier,
+		}),
+	});
+	const tokens = await reply.json().catch(() => ({}));
+	// Without drive.file, nothing can be read, so the connection isn't kept.
+	if (!reply.ok || !tokens.refresh_token || !String(tokens.scope ?? "").split(" ").includes("https://www.googleapis.com/auth/drive.file")) {
+		return back(reply.ok ? "noaccess" : "failed");
+	}
+	// The ID token came straight from Google over HTTPS, so its email can be read without checking its signature.
+	let email = "";
+	try {
+		email = JSON.parse(atob(tokens.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? "";
+	} catch {}
+	await env.DB.prepare("INSERT INTO google_links (user_id, refresh_token, email, connected_at) VALUES (?, ?, ?, ?) "
+		+ "ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, email = excluded.email, connected_at = excluded.connected_at")
+		.bind(saved.user_id, await seal(env, tokens.refresh_token), email, Date.now()).run();
+	return back("connected");
+}
+
+async function googleLink(env, user) {
+	return user && await env.DB.prepare("SELECT * FROM google_links WHERE user_id = ?").bind(user.id).first();
+}
+
+// A fresh access token, made with the account's refresh token. When Google no longer takes that, the connection
+// is deleted, so the page offers Connect again.
+async function googleAccess(env, user) {
+	const link = await googleLink(env, user);
+	if (!link) {
+		throw problem(400, "Connect Google Drive on the account page first.");
+	}
+	const { clientId, clientSecret } = googleConfig(env);
+	const reply = await fetch(GOOGLE_TOKEN, {
+		method: "POST",
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: await unseal(env, link.refresh_token), grant_type: "refresh_token" }),
+	});
+	const tokens = await reply.json().catch(() => ({}));
+	if (tokens.error === "invalid_grant") {
+		await env.DB.prepare("DELETE FROM google_links WHERE user_id = ?").bind(user.id).run();
+		throw problem(400, "Google no longer accepts Müllbot's access. Connect Google Drive again on the account page.");
+	}
+	if (!reply.ok || !tokens.access_token) {
+		throw problem(502, `Google sent back error ${reply.status} for the access.`);
+	}
+	return tokens.access_token;
+}
+
+// Reads one picked file as text. Returns { text } or { refused }.
+async function readGoogleFile(access, doc) {
+	const exported = EXPORTS[doc.mime_type];
+	const address = exported ? `${DRIVE}/${encodeURIComponent(doc.file_id)}/export?mimeType=${encodeURIComponent(exported)}`
+		: `${DRIVE}/${encodeURIComponent(doc.file_id)}?alt=media`;
+	if (!exported && !/^text\/|^application\/(json|xml)/.test(doc.mime_type)) {
+		return { refused: `${doc.name} isn't a Google Doc, Sheet, Slides or text file, so it can't be read.` };
+	}
+	const reply = await fetch(address, { headers: { "Authorization": "Bearer " + access } });
+	if (reply.status === 404) {
+		return { refused: `${doc.name} isn't in the Drive any more, or Müllbot can't see it. Pick it again.` };
+	}
+	if (!reply.ok) {
+		const reason = (await reply.json().catch(() => null))?.error?.message;
+		return { refused: `Google sent back error ${reply.status} for ${doc.name}${reason ? ": " + reason : ""}.` };
+	}
+	return { text: await reply.text() };
+}
+
+// Returns the text the model gets. A mistake is said in that text too, so the model can try again.
+async function useDocTool(env, user, name, input) {
+	const { results: docs } = await env.DB.prepare("SELECT file_id, name, mime_type FROM google_docs WHERE user_id = ? ORDER BY name")
+		.bind(user.id).all();
+	if (name === "list_documents") {
+		return docs.length ? docs.map(({ file_id, name }) => `${file_id}  ${name}`).join("\n")
+			: "The user hasn't picked any Google Drive files yet. They can pick them on their account page.";
+	}
+	let access;
+	try {
+		access = await googleAccess(env, user);
+	} catch (error) {
+		return error instanceof Response ? (await error.json()).worker : "Google didn't answer.";
+	}
+	if (name === "search_documents") {
+		const words = String(input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+		if (!words.length) {
+			return "Give the words to look for in query.";
+		}
+		const found = [];
+		const skipped = [];
+		for (const doc of docs) {
+			const { text, refused } = await readGoogleFile(access, doc);
+			if (refused) {
+				skipped.push(refused);
+				continue;
+			}
+			const lower = text.toLowerCase();
+			let from = 0;
+			// Each place where the first word is, with the other words within AROUND characters of it.
+			while (found.length < MOST_MATCHES) {
+				const at = lower.indexOf(words[0], from);
+				if (at === -1) {
+					break;
+				}
+				const start = Math.max(0, at - AROUND);
+				const end = Math.min(lower.length, at + words[0].length + AROUND);
+				if (words.every((word) => lower.slice(start, end).includes(word))) {
+					found.push(`[${doc.file_id}  ${doc.name}, at character ${start}]\n${text.slice(start, end)}`);
+					from = end;
+				} else {
+					from = at + words[0].length;
+				}
+			}
+		}
+		const note = skipped.length ? "\n\nNot searched: " + skipped.join(" ") : "";
+		return (found.length ? found.join("\n\n") : `None of the files has ${words.join(" and ")} close together. Try fewer or other words.`) + note;
+	}
+	if (name === "read_document") {
+		const doc = docs.find(({ file_id }) => file_id === String(input.id ?? "").trim());
+		if (!doc) {
+			return "There's no picked file with that id. list_documents gives the ids.";
+		}
+		const { text, refused } = await readGoogleFile(access, doc);
+		if (refused) {
+			return refused;
+		}
+		const start = Math.max(0, Math.floor(Number(input.start) || 0));
+		const part = text.slice(start, start + READ_PART);
+		const next = start + part.length;
+		return `${doc.name}, characters ${start} to ${next} of ${text.length}:\n\n${part}`
+			+ (next < text.length ? `\n\n[The file goes on. Read on with start ${next}.]` : "");
+	}
+	return `There's no tool ${name}.`;
+}
+
+async function challengeOf(verifier) {
+	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+	return btoa(String.fromCharCode(...hash)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// Encrypts a token with AES-GCM and a key made from TOKEN_KEY. The result is the IV and the ciphertext, in base64.
+async function tokenKey(env) {
+	const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((env.TOKEN_KEY ?? "").trim()));
+	return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function seal(env, text) {
+	const iv = crypto.getRandomValues(new Uint8Array(12));
+	const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await tokenKey(env), new TextEncoder().encode(text)));
+	return btoa(String.fromCharCode(...iv, ...sealed));
+}
+
+async function unseal(env, text) {
+	const bytes = Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+	try {
+		return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, await tokenKey(env), bytes.slice(12)));
+	} catch {
+		throw problem(500, "The Google token can't be decrypted. TOKEN_KEY may have changed, so connect Google Drive again.");
+	}
 }
 
 // The pages show what's in "worker" as it is.
