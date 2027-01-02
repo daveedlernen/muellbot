@@ -1,10 +1,11 @@
-# Publishes site/ on every push to a folder of the gh-pages branch, which GitHub Pages serves.
-# The folder has the branch's name. Deleting a branch removes its folder.
+# Publishes main's site/ to the main/ folder of the gh-pages branch, which GitHub Pages serves. Only
+# main is public. Other branches open as experimental builds from the Worker's page, behind its
+# password. Deleting a branch removes its folder, if it has one.
 name: Publish the page
 
 on:
   push:
-    branches: ["**", "!gh-pages"]
+    branches: ["main"]
   # GitHub only runs this one from the copy of this file on main.
   delete:
 

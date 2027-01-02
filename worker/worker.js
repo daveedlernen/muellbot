@@ -1,41 +1,70 @@
-// A Cloudflare Worker with the login page. It also passes LLM requests on to OpenRouter, and reads
-// and edits this repository on GitHub, so the key and the token never reach the browser.
+// A Cloudflare Worker for Müllbot. It keeps the accounts and their saved prompts in a D1 database,
+// passes LLM requests on to OpenRouter with the right key for each account, reads and edits this
+// repository on GitHub, and serves experimental builds of any branch behind its own page's
+// password. The keys and the token never reach the browser.
+//
+// The D1 database is bound to the Worker as DB, and worker/schema.sql makes its tables.
 //
 // These are secrets in the Worker's settings. They never go in this file:
-//   DAVEED_PASSWORD   the login password, at least 10 characters
-//   LLM_KEY           an OpenRouter key. The login works without it
+//   DAVEED_PASSWORD   the password of the Worker's own page, at least 10 characters. It opens
+//                     experimental builds, and is enough for their chats. It has nothing to do
+//                     with the accounts
+//   LLM_KEY           an OpenRouter key. Experimental builds opened with DAVEED_PASSWORD use it, and
+//                     accounts without a key use it for free models only
 //   GITHUB_TOKEN      a fine-grained GitHub token for this repository only, with Contents set to
-//                     read and write. Everything but editing works without it
+//                     read and write. It serves the experimental builds and does the editing
+//   INVITE_CODE       what a new account needs to be made
+//   ADMIN             the username of the admin account, which picks each account's key
+//   EDITORS           the usernames that can use the editing tools, separated by commas
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const PAGES = "https://daveedlernen.github.io";
-const SITE = PAGES + "/muellbot/";
-// Everything that's published, with a folder for each branch.
-const PUBLISHED = "https://api.github.com/repos/daveedlernen/muellbot/git/trees/gh-pages?recursive=1";
 // What the page can ask OpenRouter for: replies, speech to text and text to speech.
 const PASSED_ON = ["/chat/completions", "/audio/transcriptions", "/audio/speech"];
-const SHORTEST_PASSWORD = 10;
+const SHORTEST_PAGE_PASSWORD = 10;
+const SHORTEST_PASSWORD = 18;
+const LONGEST_PASSWORD = 256;
+const HASH_ROUNDS = 100000;
+const SESSION_DAYS = 30;
+// After this many wrong passwords in a row, a username is locked for LOCKED_MINUTES.
+const MOST_TRIES = 5;
+const LOCKED_MINUTES = 15;
+// What each account's key is: its own, one the admin assigned, or none, which means free models only.
+const KEY_CHOICES = ["own", "assigned", "free"];
 const REPOSITORY = "https://api.github.com/repos/daveedlernen/muellbot";
 // Every edit goes to this branch. When it doesn't exist, the first edit creates it from START_BRANCH.
 const EDIT_BRANCH = "muellbot-edits";
 const START_BRANCH = "dev";
+// The cookie that the Worker's page sets once its password is entered. It opens the experimental builds.
+const BUILD_COOKIE = "muellbot_build";
+const BUILD_DAYS = 30;
 
 export default {
 	async fetch(request, env) {
 		const { pathname } = new URL(request.url);
 		if (pathname === "/" && request.method === "GET") {
-			return new Response(LOGIN_PAGE, { headers: {
-				"Content-Type": "text/html; charset=utf-8",
-				"Referrer-Policy": "no-referrer",
-				"X-Frame-Options": "DENY",
-			} });
+			return new Response(WORKER_PAGE, { headers: PAGE_HEADERS });
+		}
+		if (pathname.startsWith("/build/") && pathname !== "/build/status" && request.method === "GET") {
+			return serveBuild(request, env);
 		}
 
-		const reply = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await answer(pathname, request, env);
-		// Browsers only let a branch's page read the answer when this names the site it's on.
+		let reply;
+		try {
+			reply = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await answer(pathname, request, env);
+		} catch (error) {
+			// What the helpers throw is already an answer.
+			if (!(error instanceof Response)) {
+				throw error;
+			}
+			reply = error;
+		}
+		// Browsers only let main's page read the answer when this names the site it's on. An experimental build is
+		// served by the Worker itself, so it needs none of this.
 		if (request.headers.get("Origin") === PAGES) {
 			reply.headers.set("Access-Control-Allow-Origin", PAGES);
 			reply.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+			reply.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE");
 			reply.headers.set("Access-Control-Max-Age", "86400");
 		}
 		reply.headers.set("Vary", "Origin");
@@ -43,62 +72,349 @@ export default {
 	},
 };
 
+const PAGE_HEADERS = {
+	"Content-Type": "text/html; charset=utf-8",
+	"Referrer-Policy": "no-referrer",
+	"X-Frame-Options": "DENY",
+	"Cache-Control": "no-store",
+};
+
 async function answer(pathname, request, env) {
-	const refused = await checkPassword((request.headers.get("Authorization") ?? "").replace(/^Bearer /, ""), env);
-	if (refused) {
-		return refused;
+	const route = request.method + " " + pathname;
+	// These need no account.
+	if (route === "POST /signup") {
+		return signUp(request, env);
 	}
-	if (pathname === "/login" && request.method === "GET") {
-		return Response.json({ ok: true });
+	if (route === "POST /login") {
+		return logIn(request, env);
+	}
+	if (route === "POST /build/login") {
+		return openBuilds(request, env);
+	}
+	if (route === "GET /build/status") {
+		return Response.json({ open: await buildIsOpen(request, env) });
+	}
+	if (route === "GET /me") {
+		const user = await findUser(request, env);
+		return Response.json({ user: user && describe(user, env), build: !user && await buildIsOpen(request, env) });
+	}
+
+	// The rest need an account, or the Worker page's password for an experimental build.
+	const user = await findUser(request, env);
+	const build = !user && await buildIsOpen(request, env);
+	if (!user && !build) {
+		return problem(401, "Log in again.");
 	}
 	if (PASSED_ON.includes(pathname) && request.method === "POST") {
-		return askOpenRouter(pathname, request, env);
+		return askOpenRouter(pathname, request, env, user);
 	}
-	if (pathname === "/key" && request.method === "GET") {
-		return showUsage(env);
+	if (route === "GET /key") {
+		return showUsage(env, user);
 	}
-	const tool = { "GET /files": listFiles, "GET /file": readFile, "POST /edit": editFile }[request.method + " " + pathname];
-	if (tool) {
-		try {
-			return Response.json(await tool(request, env));
-		} catch (error) {
-			// What askGitHub throws is already an answer.
-			if (error instanceof Response) {
-				return error;
-			}
-			throw error;
+	if (!user) {
+		return problem(403, "This needs an account. Log in first.");
+	}
+
+	if (route === "POST /logout") {
+		await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await tokenHash(request)).run();
+		return Response.json({ ok: true });
+	}
+	if (route === "PUT /me") {
+		return changeAccount(request, env, user);
+	}
+	if (route === "POST /me/password") {
+		return changePassword(request, env, user);
+	}
+	if (route === "PUT /me/key") {
+		const { key } = await readJson(request);
+		if (typeof key !== "string") {
+			return problem(400, "The key has to be text.");
 		}
+		await env.DB.prepare("UPDATE users SET own_key = ? WHERE id = ?").bind(key.trim() || null, user.id).run();
+		return Response.json({ user: describe({ ...user, own_key: key.trim() || null }, env) });
+	}
+
+	if (route === "GET /prompts") {
+		const { results } = await env.DB.prepare("SELECT id, name, text, updated_at FROM prompts WHERE user_id = ? ORDER BY updated_at")
+			.bind(user.id).all();
+		return Response.json({ prompts: results });
+	}
+	const promptId = pathname.match(/^\/prompts\/([A-Za-z0-9-]{1,64})$/)?.[1];
+	if (promptId && request.method === "PUT") {
+		const { name, text } = await readJson(request);
+		if (typeof name !== "string" || typeof text !== "string" || !name.trim() || !text.trim()) {
+			return problem(400, "Fill in the name and the system prompt.");
+		}
+		// When two devices edit the same prompt, the later save wins.
+		await env.DB.prepare("INSERT INTO prompts (id, user_id, name, text, updated_at) VALUES (?, ?, ?, ?, ?) "
+			+ "ON CONFLICT (user_id, id) DO UPDATE SET name = excluded.name, text = excluded.text, updated_at = excluded.updated_at")
+			.bind(promptId, user.id, name.trim(), text.trim(), Date.now()).run();
+		return Response.json({ ok: true });
+	}
+	if (promptId && request.method === "DELETE") {
+		await env.DB.prepare("DELETE FROM prompts WHERE user_id = ? AND id = ?").bind(user.id, promptId).run();
+		return Response.json({ ok: true });
+	}
+
+	if (pathname === "/admin/accounts" || pathname.startsWith("/admin/accounts/")) {
+		if (!isAdmin(user, env)) {
+			return problem(403, "Only the admin account can do this.");
+		}
+		return admin(pathname, request, env);
+	}
+
+	const tool = { "GET /files": listFiles, "GET /file": readFile, "POST /edit": editFile }[route];
+	if (tool) {
+		if (!names(env.EDITORS).includes(user.username)) {
+			return problem(403, "This account can't use the editing tools.");
+		}
+		return Response.json(await tool(request, env));
 	}
 	return problem(404, "The Worker doesn't know this request.");
 }
 
-// Returns null when the password is right, and otherwise the answer that says what's wrong.
-async function checkPassword(sent, env) {
-	const password = (env.DAVEED_PASSWORD ?? "").trim();
-	if (!password) {
-		return problem(500, "DAVEED_PASSWORD is missing in the Worker.");
-	}
-	if (password.length < SHORTEST_PASSWORD) {
-		return problem(500, `DAVEED_PASSWORD is shorter than ${SHORTEST_PASSWORD} characters, so the Worker doesn't accept it.`);
-	}
-	return await same(sent, password) ? null : problem(401, "The Worker doesn't accept this password.");
+// What the page learns about an account. The keys themselves never go back to it.
+function describe(user, env) {
+	return {
+		username: user.username,
+		email: user.email ?? "",
+		admin: isAdmin(user, env),
+		keys: user.keys,
+		hasOwnKey: Boolean(user.own_key),
+		editor: names(env.EDITORS).includes(user.username),
+	};
 }
 
-async function askOpenRouter(pathname, request, env) {
-	const key = (env.LLM_KEY ?? "").trim();
-	if (!key) {
-		return problem(500, "LLM_KEY is missing in the Worker.");
+function names(list) {
+	return (list ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
+}
+
+function isAdmin(user, env) {
+	return Boolean(user) && (env.ADMIN ?? "").trim().toLowerCase() === user.username;
+}
+
+async function readJson(request) {
+	try {
+		const data = await request.json();
+		if (data && typeof data === "object") {
+			return data;
+		}
+	} catch {}
+	throw problem(400, "The request isn't valid JSON.");
+}
+
+// Usernames are kept in lowercase, so Anna and anna are the same account.
+function cleanUsername(username) {
+	if (typeof username !== "string" || !/^[a-z0-9._-]{1,32}$/.test(username.trim().toLowerCase())) {
+		throw problem(400, "A username is 1 to 32 letters, digits, dots, dashes or underscores.");
 	}
+	return username.trim().toLowerCase();
+}
+
+// Any characters count, but there have to be enough of them.
+function checkNewPassword(password) {
+	if (typeof password !== "string" || [...password].length < SHORTEST_PASSWORD) {
+		throw problem(400, `A password needs at least ${SHORTEST_PASSWORD} characters.`);
+	}
+	if ([...password].length > LONGEST_PASSWORD) {
+		throw problem(400, `A password can have at most ${LONGEST_PASSWORD} characters.`);
+	}
+}
+
+async function signUp(request, env) {
+	const { username, password, invite } = await readJson(request);
+	const code = (env.INVITE_CODE ?? "").trim();
+	if (!code) {
+		return problem(500, "INVITE_CODE is missing in the Worker, so no account can be made.");
+	}
+	if (typeof invite !== "string" || !await same(invite.trim(), code)) {
+		return problem(403, "That invite code isn't right.");
+	}
+	const name = cleanUsername(username);
+	checkNewPassword(password);
+	const salt = randomText(16);
+	const id = crypto.randomUUID();
+	try {
+		await env.DB.prepare("INSERT INTO users (id, username, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)")
+			.bind(id, name, await hashPassword(password, salt), salt, Date.now()).run();
+	} catch (error) {
+		if (/UNIQUE/i.test(String(error))) {
+			return problem(409, "That username is taken.");
+		}
+		throw error;
+	}
+	return startSession(env, id);
+}
+
+async function logIn(request, env) {
+	const { username, password } = await readJson(request);
+	const name = typeof username === "string" ? username.trim().toLowerCase() : "";
+	const user = name && await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(name).first();
+	const now = Date.now();
+	if (user && user.locked_until > now) {
+		const minutes = Math.ceil((user.locked_until - now) / 60000);
+		return problem(429, `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+	}
+	// A username that doesn't exist takes as long as a wrong password, so nobody can tell them apart.
+	const right = typeof password === "string" && await same(await hashPassword(password, user?.salt ?? "none"), user?.password_hash ?? "");
+	if (!user || !right) {
+		if (user) {
+			const tries = user.failed + 1;
+			await env.DB.prepare("UPDATE users SET failed = ?, locked_until = ? WHERE id = ?")
+				.bind(tries >= MOST_TRIES ? 0 : tries, tries >= MOST_TRIES ? now + LOCKED_MINUTES * 60000 : 0, user.id).run();
+		}
+		return problem(401, "That username and password don't match.");
+	}
+	await env.DB.prepare("UPDATE users SET failed = 0, locked_until = 0 WHERE id = ?").bind(user.id).run();
+	return startSession(env, user.id);
+}
+
+// A session is a random token that lasts SESSION_DAYS. D1 keeps only its SHA-256 hash.
+async function startSession(env, userId) {
+	const token = randomText(32);
+	const now = Date.now();
+	await env.DB.batch([
+		env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+		env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+			.bind(await sha256(token), userId, now + SESSION_DAYS * 86400000),
+	]);
+	const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
+	return Response.json({ token, user: describe(user, env) });
+}
+
+async function tokenHash(request) {
+	const token = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "").trim();
+	return token ? sha256(token) : "";
+}
+
+// The account whose session token came with the request, or null.
+async function findUser(request, env) {
+	const hash = await tokenHash(request);
+	if (!hash) {
+		return null;
+	}
+	return await env.DB.prepare("SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id "
+		+ "WHERE sessions.token_hash = ? AND sessions.expires_at > ?").bind(hash, Date.now()).first();
+}
+
+async function changeAccount(request, env, user) {
+	const { email, username } = await readJson(request);
+	if (typeof email !== "string" || email.length > 254 || (email.trim() && !/^[^\s@]+@[^\s@]+$/.test(email.trim()))) {
+		return problem(400, "That email address doesn't look right.");
+	}
+	const name = cleanUsername(username);
+	try {
+		await env.DB.prepare("UPDATE users SET email = ?, username = ? WHERE id = ?").bind(email.trim() || null, name, user.id).run();
+	} catch (error) {
+		if (/UNIQUE/i.test(String(error))) {
+			return problem(409, "That username is taken.");
+		}
+		throw error;
+	}
+	return Response.json({ user: describe({ ...user, email: email.trim() || null, username: name }, env) });
+}
+
+// Needs the current password. The other sessions of the account end, and this one stays.
+async function changePassword(request, env, user) {
+	const { current, password } = await readJson(request);
+	if (typeof current !== "string" || !await same(await hashPassword(current, user.salt), user.password_hash)) {
+		return problem(403, "The current password isn't right.");
+	}
+	checkNewPassword(password);
+	const salt = randomText(16);
+	await env.DB.batch([
+		env.DB.prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?").bind(await hashPassword(password, salt), salt, user.id),
+		env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, await tokenHash(request)),
+	]);
+	return Response.json({ ok: true });
+}
+
+// The admin account lists every account and picks its key: its own, one the admin assigned, or
+// free models only. An assigned key is a separate OpenRouter key made for that person.
+async function admin(pathname, request, env) {
+	if (pathname === "/admin/accounts" && request.method === "GET") {
+		const { results } = await env.DB.prepare("SELECT id, username, email, keys, own_key, assigned_key FROM users ORDER BY username").all();
+		return Response.json({ accounts: results.map(({ id, username, email, keys, own_key, assigned_key }) => ({
+			id, username, email: email ?? "", keys, hasOwnKey: Boolean(own_key), hasAssignedKey: Boolean(assigned_key),
+		})) });
+	}
+	const id = pathname.match(/^\/admin\/accounts\/([A-Za-z0-9-]{1,64})$/)?.[1];
+	if (id && request.method === "PUT") {
+		const { keys, assignedKey } = await readJson(request);
+		if (!KEY_CHOICES.includes(keys)) {
+			return problem(400, "The key choice has to be own, assigned or free.");
+		}
+		const account = await env.DB.prepare("SELECT assigned_key FROM users WHERE id = ?").bind(id).first();
+		if (!account) {
+			return problem(404, "There's no such account.");
+		}
+		// An empty box keeps the key that's there.
+		const key = typeof assignedKey === "string" && assignedKey.trim() ? assignedKey.trim() : account.assigned_key;
+		if (keys === "assigned" && !key) {
+			return problem(400, "Paste the OpenRouter key made for this account first.");
+		}
+		await env.DB.prepare("UPDATE users SET keys = ?, assigned_key = ? WHERE id = ?").bind(keys, key ?? null, id).run();
+		return Response.json({ ok: true });
+	}
+	return problem(404, "The Worker doesn't know this request.");
+}
+
+// The key a request is sent with, as { key, name, free }. free is true when only free models may be used.
+function keyFor(user, env) {
+	const shared = (env.LLM_KEY ?? "").trim();
+	if (!user) {
+		if (!shared) {
+			throw problem(500, "LLM_KEY is missing in the Worker.");
+		}
+		return { key: shared, name: "LLM_KEY", free: false };
+	}
+	if (user.keys === "own" && user.own_key) {
+		return { key: user.own_key, name: "This account's key", free: false };
+	}
+	if (user.keys === "own") {
+		throw problem(400, "This account is set to use its own key, but it has none yet.");
+	}
+	if (user.keys === "assigned" && user.assigned_key) {
+		return { key: user.assigned_key, name: "This account's key", free: false };
+	}
+	if (user.keys === "assigned") {
+		throw problem(400, "This account is set to an assigned key, but none has been assigned yet.");
+	}
+	if (!shared) {
+		throw problem(500, "LLM_KEY is missing in the Worker, so free models can't be used.");
+	}
+	return { key: shared, name: "LLM_KEY", free: true };
+}
+
+async function askOpenRouter(pathname, request, env, user) {
+	const { key, name, free } = keyFor(user, env);
 	// A recording comes as a form, and its Content-Type says where the parts begin.
 	const type = request.headers.get("Content-Type") ?? "application/json";
 	const sent = await request.arrayBuffer();
+	if (free) {
+		if (pathname !== "/chat/completions") {
+			return problem(403, "This account has no key, so it can only message free models, and voice needs a key.");
+		}
+		const model = await modelOf(type, sent);
+		if (typeof model !== "string" || !model.endsWith(":free")) {
+			return problem(403, "This account has no key, so it can only message free models. Their ids end in :free, and Models can add them.");
+		}
+		let tools = [];
+		try {
+			tools = JSON.parse(new TextDecoder().decode(sent)).tools ?? [];
+		} catch {}
+		// OpenRouter charges for every search, so it would go on the Worker's key.
+		if (tools.some((tool) => tool?.type === "openrouter:web_search")) {
+			return problem(403, "This account has no key, so it can't search the web. Turn off Search the web for this chat.");
+		}
+	}
 	const reply = await fetch(OPENROUTER + pathname, {
 		method: "POST",
 		headers: { "Authorization": "Bearer " + key, "Content-Type": type },
 		body: sent,
 	});
 	if (reply.status === 401) {
-		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
+		return problem(502, `OpenRouter doesn't accept ${name}.`);
 	}
 	let body = reply.body;
 	if (!reply.ok) {
@@ -112,6 +428,45 @@ async function askOpenRouter(pathname, request, env) {
 		status: reply.status,
 		headers: { "Content-Type": reply.headers.get("Content-Type") ?? "application/json" },
 	});
+}
+
+// What the account's key has spent, in dollars. "limit" is null when the key has none. An account on free
+// models only gets { free: true } and nothing else.
+async function showUsage(env, user) {
+	const { key, name, free } = keyFor(user, env);
+	if (free) {
+		return Response.json({ free: true });
+	}
+	const reply = await fetch(OPENROUTER + "/key", { headers: { "Authorization": "Bearer " + key } });
+	if (reply.status === 401) {
+		return problem(502, `OpenRouter doesn't accept ${name}.`);
+	}
+	if (!reply.ok) {
+		return problem(502, `OpenRouter sent back error ${reply.status} for the usage.`);
+	}
+	const { data } = await reply.json();
+	// Only these, because the answer has more about the key.
+	const { limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly } = data;
+	return Response.json({ limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly });
+}
+
+// Passwords are hashed with PBKDF2-SHA256, HASH_ROUNDS rounds and a salt for each user.
+async function hashPassword(password, salt) {
+	const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+	const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: HASH_ROUNDS }, material, 256);
+	return toHex(new Uint8Array(bits));
+}
+
+async function sha256(text) {
+	return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+function randomText(bytes) {
+	return toHex(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+function toHex(bytes) {
+	return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // Says why OpenRouter refused a request over money. Returns null for anything else, and then the
@@ -132,7 +487,7 @@ function whyRefused(text, seconds) {
 				? "This request could cost more than OpenRouter allows with your balance. Lower Max tokens, use a cheaper model, or add credits."
 				: "Your OpenRouter balance can't cover this request. Add credits.";
 		case "openrouter_key_limit":
-			return "LLM_KEY has reached its spending limit.";
+			return "The key has reached its spending limit.";
 		default:
 			return null;
 	}
@@ -183,24 +538,6 @@ function money(amount) {
 	return typeof amount === "number" ? "$" + amount.toFixed(4) : amount === null ? "none" : "unknown";
 }
 
-// What the key has spent, in dollars. "limit" is null when the key has none.
-async function showUsage(env) {
-	const key = (env.LLM_KEY ?? "").trim();
-	if (!key) {
-		return problem(500, "LLM_KEY is missing in the Worker.");
-	}
-	const reply = await fetch(OPENROUTER + "/key", { headers: { "Authorization": "Bearer " + key } });
-	if (reply.status === 401) {
-		return problem(502, "OpenRouter doesn't accept LLM_KEY.");
-	}
-	if (!reply.ok) {
-		return problem(502, `OpenRouter sent back error ${reply.status} for the usage.`);
-	}
-	const { data } = await reply.json();
-	// Only these, because the answer has more about the key.
-	const { limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly } = data;
-	return Response.json({ limit, limit_remaining, limit_reset, usage, usage_daily, usage_weekly, usage_monthly });
-}
 
 // The next three answer with { refused } when the model can do something about it, and the page
 // passes that on to the model.
@@ -351,12 +688,107 @@ async function same(a, b) {
 	return x.reduce((difference, byte, i) => difference | (byte ^ y[i]), 0) === 0;
 }
 
-// The branch list is every branch with a published page, asked from GitHub each time the page opens.
-const LOGIN_PAGE = `<!DOCTYPE html>
+// Experimental builds. The Worker's page sets a cookie once its password is entered, and then the Worker
+// serves any branch's site/ folder, read from the repository, under /build/<branch>/. The cookie is
+// HttpOnly and only sent to the Worker's own address, so the password is never in an address.
+
+// Returns null when it's the page's password, and otherwise the answer that says what's wrong.
+async function checkPagePassword(sent, env) {
+	const password = (env.DAVEED_PASSWORD ?? "").trim();
+	if (!password) {
+		return problem(500, "DAVEED_PASSWORD is missing in the Worker.");
+	}
+	if (password.length < SHORTEST_PAGE_PASSWORD) {
+		return problem(500, `DAVEED_PASSWORD is shorter than ${SHORTEST_PAGE_PASSWORD} characters, so the Worker doesn't accept it.`);
+	}
+	return await same(sent, password) ? null : problem(401, "The Worker doesn't accept this password.");
+}
+
+async function openBuilds(request, env) {
+	const refused = await checkPagePassword((request.headers.get("Authorization") ?? "").replace(/^Bearer /, "").trim(), env);
+	if (refused) {
+		return refused;
+	}
+	const until = Date.now() + BUILD_DAYS * 86400000;
+	const reply = Response.json({ ok: true });
+	reply.headers.set("Set-Cookie", `${BUILD_COOKIE}=${until}.${await signBuild(until, env)}; Path=/; Max-Age=${BUILD_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`);
+	return reply;
+}
+
+// The cookie holds when it runs out and a signature made with the page's password, so a new password ends it.
+async function signBuild(until, env) {
+	const key = await crypto.subtle.importKey("raw", new TextEncoder().encode((env.DAVEED_PASSWORD ?? "").trim()),
+		{ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+	return toHex(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("build:" + until))));
+}
+
+async function buildIsOpen(request, env) {
+	if ((env.DAVEED_PASSWORD ?? "").trim().length < SHORTEST_PAGE_PASSWORD) {
+		return false;
+	}
+	const cookie = (request.headers.get("Cookie") ?? "").split(";").map((part) => part.trim())
+		.find((part) => part.startsWith(BUILD_COOKIE + "="));
+	const [until, signature] = (cookie?.slice(BUILD_COOKIE.length + 1) ?? "").split(".");
+	if (!/^\d+$/.test(until ?? "") || Number(until) < Date.now() || !signature) {
+		return false;
+	}
+	return same(signature, await signBuild(Number(until), env));
+}
+
+const TYPES = {
+	html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
+	json: "application/json", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+	webp: "image/webp", gif: "image/gif", ico: "image/x-icon", txt: "text/plain; charset=utf-8", md: "text/markdown; charset=utf-8",
+	woff2: "font/woff2", mp3: "audio/mpeg",
+};
+
+async function serveBuild(request, env) {
+	const url = new URL(request.url);
+	const [, , encoded = "", ...rest] = url.pathname.split("/");
+	let branch = "";
+	try {
+		branch = decodeURIComponent(encoded);
+	} catch {}
+	if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(branch) || branch.split("/").some((part) => ["", ".", ".."].includes(part))) {
+		return new Response("That isn't the name of a branch.", { status: 400 });
+	}
+	if (!rest.length) {
+		return Response.redirect(url.origin + "/build/" + encodeURIComponent(branch) + "/", 302);
+	}
+	if (!await buildIsOpen(request, env)) {
+		return Response.redirect(url.origin + "/?branch=" + encodeURIComponent(branch), 302);
+	}
+	const file = rest.join("/") || "index.html";
+	if (file.split("/").some((part) => ["", ".", ".."].includes(part))) {
+		return new Response("That isn't the path of a file.", { status: 400 });
+	}
+	const token = (env.GITHUB_TOKEN ?? "").trim();
+	if (!token) {
+		return new Response("GITHUB_TOKEN is missing in the Worker, so it can't read the branch.", { status: 500 });
+	}
+	const reply = await fetch(`${REPOSITORY}/contents/site/${encodePath(file)}?ref=${encodeURIComponent(branch)}`, {
+		headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github.raw", "User-Agent": "muellbot" },
+	});
+	if (reply.status === 404) {
+		return new Response(`The branch ${branch} has no site/${file}.`, { status: 404 });
+	}
+	if (!reply.ok) {
+		return new Response(`GitHub sent back error ${reply.status} for site/${file} on ${branch}.`, { status: 502 });
+	}
+	return new Response(reply.body, { headers: {
+		...PAGE_HEADERS,
+		"Content-Type": TYPES[file.split(".").pop().toLowerCase()] ?? "application/octet-stream",
+	} });
+}
+
+// The Worker's own page. Its password opens the experimental builds, and the list is every branch of the
+// repository, asked from GitHub each time the page opens. It starts on dev, or with "?branch=ui" at the end
+// of the address on that branch. Only main is published on GitHub Pages.
+const WORKER_PAGE = `<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Müllbot login</title>
+<title>Müllbot builds</title>
 <style>
 	body { font: 18px/1.5 system-ui, sans-serif; max-width: 460px; margin: 40px auto; padding: 0 16px; }
 	label { display: block; margin-top: 12px; }
@@ -366,46 +798,52 @@ const LOGIN_PAGE = `<!DOCTYPE html>
 </style>
 <h1>Müllbot</h1>
 <form id="form">
-	<input type="text" name="username" value="muellbot" autocomplete="username" hidden>
-	<label for="password">Password</label>
-	<input id="password" type="password" autocomplete="current-password" required autofocus>
+	<div id="passwordPart">
+		<input type="text" name="username" value="muellbot-builds" autocomplete="username" hidden>
+		<label for="password">Password</label>
+		<input id="password" type="password" autocomplete="current-password" autofocus>
+	</div>
 	<label for="branch">Branch</label>
 	<select id="branch"><option>dev</option><option>main</option></select>
-	<button>Continue</button>
+	<button>Open</button>
 </form>
 <p id="message" role="alert"></p>
 <script>
 	const get = (id) => document.getElementById(id);
+	const first = new URLSearchParams(location.search).get("branch") || "dev";
+	let open = false;
+	fetch("/build/status").then((reply) => reply.json()).then((answer) => {
+		open = answer.open;
+		get("passwordPart").hidden = open;
+	}).catch(() => {});
 	// If GitHub doesn't answer, the list stays at dev and main.
-	fetch("${PUBLISHED}").then((reply) => reply.json()).then(({ tree }) => {
-		const branches = tree.map((file) => file.path).filter((path) => path.endsWith("/index.html"))
-			.map((path) => path.slice(0, -"/index.html".length));
-		if (!branches.length) {
-			return;
-		}
-		const chosen = get("branch").value;
-		get("branch").replaceChildren(...branches.sort().map((name) => new Option(name)));
-		if (branches.includes(chosen)) {
-			get("branch").value = chosen;
-		}
+	fetch("${REPOSITORY}/branches?per_page=100").then((reply) => reply.json()).then((branches) => {
+		const found = branches.map(({ name }) => name).filter((name) => name !== "gh-pages");
+		get("branch").replaceChildren(...[...new Set([first, ...found])].sort().map((name) => new Option(name)));
+		get("branch").value = first;
 	}).catch(() => {});
 	get("form").addEventListener("submit", async (event) => {
 		event.preventDefault();
-		const password = get("password").value.trim();
 		get("message").textContent = "";
-		let reply;
-		try {
-			reply = await (await fetch("/login", { headers: { "Authorization": "Bearer " + password } })).json();
-		} catch {
-			get("message").textContent = "That didn't work. Try again.";
-			return;
+		if (!open) {
+			const password = get("password").value.trim();
+			if (!password) {
+				get("message").textContent = "Type the password first.";
+				return;
+			}
+			let reply;
+			try {
+				reply = await fetch("/build/login", { method: "POST", headers: { "Authorization": "Bearer " + password } });
+			} catch {
+				get("message").textContent = "That didn't work. Try again.";
+				return;
+			}
+			if (!reply.ok) {
+				get("message").textContent = (await reply.json().catch(() => ({}))).worker ?? "That didn't work. Try again.";
+				return;
+			}
 		}
-		if (!reply.ok) {
-			get("message").textContent = reply.worker;
-			return;
-		}
-		location.href = "${SITE}" + get("branch").value.split("/").map(encodeURIComponent).join("/")
-			+ "/#password=" + encodeURIComponent(password);
+		location.href = "/build/" + encodeURIComponent(get("branch").value) + "/";
 	});
 </script>
 </html>`;

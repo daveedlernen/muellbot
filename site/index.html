@@ -42,9 +42,32 @@
 	.menu button, dialog button { height: 44px; padding: 0 16px; border: 1px solid #484848; background: #2c2c2c; }
 	button.delete { color: #ff9d94; }
 
-	#more { flex: none; padding-top: 8px; border-top: 1px solid #333; }
-	#more button { display: block; width: 100%; padding: 12px; text-align: left; font-weight: 500; }
-	#more button.current { background: #2e2e2e; }
+	/* The menu under the chats is smaller and lighter than the chats. */
+	#more { flex: none; padding-top: 6px; border-top: 1px solid #333; }
+	#more button { display: block; width: 100%; padding: 7px 12px; border-radius: 8px; text-align: left; font-size: 14px; font-weight: 400; color: #c4c4c4; }
+	#more button.current { background: #2e2e2e; color: #ededed; }
+	/* The account at the very bottom of the sidebar opens its settings. */
+	#accountButton { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; margin-top: -4px; padding: 0 12px; text-align: left; }
+	#accountButton.current, #accountButton:hover { background: #2e2e2e; }
+	#avatar { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: #4a7a68; color: #ffffff; font-size: 14px; font-weight: 600; }
+	#accountName { flex: 1; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.box { width: 100%; height: 48px; padding: 0 12px; border: 1px solid #3a3a3a; border-radius: 10px; background: #1f1f1f; }
+	#signIn form { display: flex; flex-direction: column; gap: 14px; }
+	#signIn h2 { margin: 0; font-size: 18px; }
+	#signIn .field { display: block; }
+	#signIn label { margin-bottom: 6px; }
+	#signIn .problem { margin: 0; }
+	#signInSwitch { align-self: flex-start; height: auto !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+	#account .label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 500; }
+	#account .password { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	#account .dots { flex: 1; width: auto; display: block; color: #b8b8b8; letter-spacing: 0.15em; }
+	#passwordFields { display: flex; flex-direction: column; gap: 12px; }
+	#accountList { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #2b2b2b; }
+	#accountList li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid #2b2b2b; }
+	#accountList li > span { flex: 1 1 160px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+	#accountList small { font-size: 14px; color: #b8b8b8; }
+	#accountList select { flex: 1 1 180px; width: auto; height: 44px; }
+	#accountList input { flex: 1 1 100%; height: 44px; }
 	#amount { float: right; font-weight: 400; color: #b8b8b8; }
 	.bar { display: block; height: 6px; margin-top: 8px; border-radius: 5px; overflow: hidden; background: #3a3a3a; }
 	.bar span { display: block; height: 100%; background: #ededed; }
@@ -262,7 +285,7 @@
 
 	/* Prompts in the sidebar opens to System prompts and Promptlets. */
 	#more #promptsToggle { display: flex; align-items: center; gap: 4px; }
-	#promptsToggle svg { flex: none; color: #b8b8b8; }
+	#promptsToggle svg { flex: none; width: 14px; height: 14px; color: #b8b8b8; }
 	#promptsToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 	#more .sub { padding-left: 28px; }
 	#promptletCount { float: right; font-weight: 400; color: #b8b8b8; }
@@ -355,6 +378,7 @@
 		<button id="openUsage">Key usage</button>
 		<button id="openSettings">Settings</button>
 	</div>
+	<button id="accountButton" hidden><span id="avatar" aria-hidden="true"></span><span id="accountName"></span></button>
 </nav>
 <button id="shade" aria-label="Close the sidebar"></button>
 
@@ -505,6 +529,29 @@
 			<p class="note">Prices from OpenRouter. Some providers charge more for the same model.</p>
 			<div class="buttons"><button id="modelDefault" class="main">Make default</button><button id="modelRemove" class="plain">Remove</button></div>
 		</div>
+		<div id="account">
+			<form id="accountForm" class="group">
+				<div><label for="email">Email</label><input id="email" class="box" type="email" autocomplete="email"></div>
+				<div><label for="username">Username</label><input id="username" class="box" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+				<div>
+					<span class="label">Password</span>
+					<div class="password"><span class="dots" aria-hidden="true">••••••••••••</span><button id="changePassword" type="button" class="plain">Change password</button></div>
+				</div>
+				<div id="passwordFields" hidden>
+					<div><label for="currentPassword">Current password</label><input id="currentPassword" class="box" type="password" autocomplete="current-password"></div>
+					<div><label for="newPassword">New password</label><input id="newPassword" class="box" type="password" autocomplete="new-password"><p class="note" style="margin-top: 6px">At least 18 characters. Any characters count.</p></div>
+					<div><label for="againPassword">New password again</label><input id="againPassword" class="box" type="password" autocomplete="new-password"></div>
+				</div>
+				<p id="accountProblem" class="problem" role="alert" hidden></p>
+				<div class="buttons"><button class="main">Save</button><button id="logOut" type="button" class="plain delete">Log out</button></div>
+			</form>
+			<div id="adminPart" class="group" hidden>
+				<h2 class="heading">Accounts</h2>
+				<p class="note">Pick each account's key: its own keys, a key you made for it on OpenRouter, or free models only.</p>
+				<p id="adminProblem" class="problem" role="alert" hidden></p>
+				<ul id="accountList"></ul>
+			</div>
+		</div>
 		<form id="edit">
 			<div><label for="name">Name</label><input id="name" autocomplete="off" required></div>
 			<div><label for="text">System prompt</label><textarea id="text" rows="10" required></textarea></div>
@@ -537,7 +584,7 @@
 			<button id="voiceStop" class="plain"></button>
 			<button id="voiceNext" class="main"></button>
 		</div>
-		<div id="login"><a>Log in</a> to chat.</div>
+		<div id="login"><button id="loginLink" type="button" class="inline">Log in</button> to chat.</div>
 		<div id="under">
 			<p id="line"></p>
 			<div id="usageSpot">
@@ -577,13 +624,26 @@
 	<button id="chooserAll" class="inline">Change them for every chat</button>
 </div>
 
+<dialog id="signIn" aria-labelledby="signInTitle">
+	<form id="signInForm">
+		<h2 id="signInTitle">Log in</h2>
+		<div class="field"><label for="signInName">Username</label><input id="signInName" class="box" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+		<div class="field"><label for="signInPassword">Password</label><input id="signInPassword" class="box" type="password" autocomplete="current-password" required></div>
+		<div class="field" id="againPart" hidden><label for="signInAgain">Password again</label><input id="signInAgain" class="box" type="password" autocomplete="new-password"></div>
+		<div class="field" id="invitePart" hidden><label for="signInInvite">Invite code</label><input id="signInInvite" class="box" autocomplete="off"></div>
+		<p id="signInProblem" class="problem" role="alert" hidden></p>
+		<div><button id="signInCancel" type="button">Cancel</button><button id="signInGo" class="main">Log in</button></div>
+		<button id="signInSwitch" type="button" class="inline">Create account</button>
+	</form>
+</dialog>
+
 <dialog id="confirm" aria-labelledby="question">
 	<p id="question"></p>
 	<div><button id="cancel" autofocus>Cancel</button><button id="sure"></button></div>
 </dialog>
 
 <script>
-	// The only address the password is sent to.
+	// The only address the password and the session token are sent to.
 	const WORKER = "https://muellbot.dsanosa.workers.dev";
 	// The models a browser starts with. A model is { id, name, efforts }, and efforts holds the choices
 	// and the one it starts on, or is null when there's nothing to choose.
@@ -600,9 +660,20 @@
 	// "off" and "on" are for a model without levels. "none" turns off a model that has them.
 	const EFFORT_NAMES = { off: "Off", on: "On", none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 	// Every repository's pages share this browser storage, so the names say whose they are.
+	// Older pages kept the password here. It's deleted and never used.
 	const SAVED_PASSWORD = "muellbot_password";
+	// The session token from logging in, and what the Worker said about the account. The token is never the password.
+	const SAVED_SESSION = "muellbot_session";
+	const SAVED_ME = "muellbot_me";
 	const SAVED_CHATS = "muellbot_chats";
+	// This browser's own saved prompts, used when nobody is logged in.
 	const SAVED_PROMPTS = "muellbot_prompts";
+	// A copy of the account's saved prompts, which live in the Worker's database.
+	const SAVED_ACCOUNT_PROMPTS = "muellbot_account_prompts";
+	// "1" once this browser has offered to add its own prompts to an account.
+	const SAVED_PROMPTS_OFFERED = "muellbot_prompts_offered";
+	// Passwords need at least this many characters, and any characters count.
+	const SHORTEST_PASSWORD = 18;
 	// The start page's clock takes one of these Google Fonts at random each time the page opens.
 	const CLOCK_FONTS = ["Iosevka Charon Mono", "Kdam Thmor Pro", "Tomorrow", "Sankofa Display", "WDXL Lubrifont TC", "Boldonse", "Silkscreen", "Asimovian",
 		"IBM Plex Sans Thai Looped", "Iosevka Charon", "Iceland", "Major Mono Display"];
@@ -628,8 +699,8 @@
 	];
 	// What Max tokens starts on until a number has been used.
 	const FIRST_TOKENS = 8000;
-	// The branch that edits go to has its own page.
-	const EDITED_PAGE = "https://daveedlernen.github.io/muellbot/muellbot-edits/";
+	// The branch that edits go to opens as an experimental build from the Worker's page.
+	const EDITED_PAGE = WORKER + "/build/muellbot-edits/";
 	// How often one message can ask the model, so it can't go on forever.
 	const MOST_REQUESTS = 20;
 	// Lets the model search the internet. OpenRouter runs the search and charges for it.
@@ -641,7 +712,7 @@
 			path: "The file's path, such as site/index.html",
 		}),
 		tool("edit_file", "Replaces one piece of text in a file of Müllbot's repository and commits it to the branch muellbot-edits. "
-			+ "Read the file first. Changes in site/ are published on the branch's own page. Changes to worker/worker.js only work after the user pastes the file into Cloudflare.", {
+			+ "Read the file first. Changes in site/ can be opened as an experimental build from the Worker's page. Changes to worker/worker.js only work after the user pastes the file into Cloudflare.", {
 			path: "The file's path, such as site/index.html",
 			old_text: "The text to replace, exactly as it is in the file. It has to be in the file exactly once. Leave it empty to create a new file",
 			new_text: "The text to put there",
@@ -707,12 +778,12 @@
 
 	const get = (id) => document.getElementById(id);
 
-	// The login page puts the password after the "#", which browsers don't send to GitHub.
-	const sent = new URLSearchParams(location.hash.slice(1)).get("password");
-	if (sent) {
-		localStorage.setItem(SAVED_PASSWORD, sent);
+	// Older Worker pages put the password in the address after the "#". It's taken out and never used,
+	// and so is a password that older pages saved.
+	if (/(^|[#&])password=/.test(location.hash)) {
 		history.replaceState(null, "", location.pathname + location.search);
 	}
+	localStorage.removeItem(SAVED_PASSWORD);
 
 	// A chat is { id, title, model, modelName, effort, prompt, maxTokens, canEdit, searchWeb, from, promptlets, messages }. promptlets is
 	// { added, removed }: the ids of promptlets the chat gets besides the menu's, and of the menu's it doesn't. maxTokens is null
@@ -724,7 +795,7 @@
 	// are what OpenRouter charged for a reply, on replies from after costs were saved. commits is on the
 	// user's message that led to them, and a commit is { path, url, message }.
 	// The newest chat is first.
-	let screen = "chat";  // or "usage", "models", "modelPage", "prompts", "edit", "settings", "speakers" or "voices". The new chat screen is "chat" too
+	let screen = "chat";  // or "usage", "models", "modelPage", "prompts", "edit", "settings", "speakers", "voices" or "account". The new chat screen is "chat" too
 	let current = null;   // the open chat's id, or null on the new chat screen
 	let menu = null;      // the id of the chat whose three dots are open
 	let selected = null;  // the ids of the ticked chats, or null when not selecting
@@ -760,6 +831,9 @@
 	// What the new chat screen changes from the menu's promptlets: { added, removed }, both lists of ids.
 	let newPromptlets = { added: [], removed: [] };
 	let chooserOpen = false;     // true when the list that + opens is showing
+	let buildOpen = false;       // true in an experimental build opened with the Worker page's password, which is enough to chat
+	let creating = false;        // true when the sign-in dialog makes a new account
+	let accounts = null;         // every account, for the admin account, or { error }
 
 	// Always read from the browser, because another tab can change the chats too.
 	function load() {
@@ -770,9 +844,315 @@
 		localStorage.setItem(SAVED_CHATS, JSON.stringify(chats));
 	}
 
-	// A saved prompt is { id, name, text }.
+	// A saved prompt is { id, name, text }. With an account they're the account's, and otherwise this browser's.
 	function loadPrompts() {
-		return JSON.parse(localStorage.getItem(SAVED_PROMPTS) ?? "[]");
+		return JSON.parse(localStorage.getItem(loadMe() ? SAVED_ACCOUNT_PROMPTS : SAVED_PROMPTS) ?? "[]");
+	}
+
+	// What the Worker said about the logged-in account, or null.
+	function loadMe() {
+		return localStorage.getItem(SAVED_SESSION) ? JSON.parse(localStorage.getItem(SAVED_ME) ?? "null") : null;
+	}
+
+	// An account, or an experimental build opened with the Worker page's password, can chat.
+	function signedIn() {
+		return Boolean(loadMe()) || buildOpen;
+	}
+
+	function authorization() {
+		const token = localStorage.getItem(SAVED_SESSION);
+		return token ? { "Authorization": "Bearer " + token } : {};
+	}
+
+	// The Worker no longer takes the session, so it's forgotten and the sign-in opens again.
+	function forget(message) {
+		for (const name of [SAVED_SESSION, SAVED_ME, SAVED_ACCOUNT_PROMPTS]) {
+			localStorage.removeItem(name);
+		}
+		usage = null;
+		accounts = null;
+		if (screen === "account") {
+			screen = "chat";
+		}
+		show();
+		if (message && !buildOpen) {
+			openSignIn(message);
+		}
+	}
+
+	// Asks the Worker as the logged-in account. Returns { body } or { error }.
+	async function askAccount(path, method = "GET", data) {
+		try {
+			const reply = await fetch(WORKER + path, {
+				method,
+				headers: { ...authorization(), ...(data ? { "Content-Type": "application/json" } : {}) },
+				...(data ? { body: JSON.stringify(data) } : {}),
+			});
+			const body = await reply.json().catch(() => ({}));
+			if (reply.status === 401 && localStorage.getItem(SAVED_SESSION)) {
+				forget("Log in again.");
+			}
+			return reply.ok ? { body } : { error: body.worker || `The Worker sent back error ${reply.status}.` };
+		} catch {
+			return { error: "The Worker didn't answer." };
+		}
+	}
+
+	// Asks who's logged in, and whether this is an experimental build opened with the Worker page's password.
+	async function loadAccount() {
+		const { body } = await askAccount("/me");
+		if (!body) {
+			return;
+		}
+		buildOpen = Boolean(body.build);
+		if (localStorage.getItem(SAVED_SESSION)) {
+			if (body.user) {
+				localStorage.setItem(SAVED_ME, JSON.stringify(body.user));
+			} else {
+				forget("Log in again.");
+				return;
+			}
+		}
+		show();
+		loadUsage();
+	}
+
+	// The account's prompts, asked from the Worker, with a copy kept for the dropdown.
+	async function syncPrompts() {
+		if (!loadMe()) {
+			return;
+		}
+		const { body } = await askAccount("/prompts");
+		if (body && loadMe()) {
+			localStorage.setItem(SAVED_ACCOUNT_PROMPTS, JSON.stringify(body.prompts.map(({ id, name, text }) => ({ id, name, text }))));
+			show();
+		}
+	}
+
+	// Saves one prompt in the account, or in this browser when nobody is logged in. Throws with the reason.
+	async function storePrompt(prompt) {
+		if (!loadMe()) {
+			const prompts = loadPrompts();
+			const old = prompts.find(({ id }) => id === prompt.id);
+			old ? Object.assign(old, prompt) : prompts.push(prompt);
+			localStorage.setItem(SAVED_PROMPTS, JSON.stringify(prompts));
+			return;
+		}
+		const { error } = await askAccount("/prompts/" + prompt.id, "PUT", { name: prompt.name, text: prompt.text });
+		if (error) {
+			throw new Error(error);
+		}
+		const prompts = loadPrompts();
+		const old = prompts.find(({ id }) => id === prompt.id);
+		old ? Object.assign(old, prompt) : prompts.push(prompt);
+		localStorage.setItem(SAVED_ACCOUNT_PROMPTS, JSON.stringify(prompts));
+	}
+
+	async function deletePrompt(id) {
+		if (loadMe()) {
+			const { error } = await askAccount("/prompts/" + id, "DELETE");
+			if (error) {
+				get("problem").textContent = error;
+				get("problem").hidden = false;
+				return;
+			}
+			localStorage.setItem(SAVED_ACCOUNT_PROMPTS, JSON.stringify(loadPrompts().filter((prompt) => prompt.id !== id)));
+		} else {
+			localStorage.setItem(SAVED_PROMPTS, JSON.stringify(loadPrompts().filter((prompt) => prompt.id !== id)));
+		}
+		show();
+	}
+
+	// The first sign-in in a browser that already has prompts offers, once, to add them to the account.
+	function offerPrompts() {
+		const own = JSON.parse(localStorage.getItem(SAVED_PROMPTS) ?? "[]");
+		if (!own.length || localStorage.getItem(SAVED_PROMPTS_OFFERED) === "1") {
+			return;
+		}
+		localStorage.setItem(SAVED_PROMPTS_OFFERED, "1");
+		confirm(`Add the ${own.length === 1 ? "prompt" : own.length + " prompts"} saved in this browser to your account?`, "Add", async () => {
+			const there = new Set(loadPrompts().map(({ id }) => id));
+			for (const prompt of own.filter(({ id }) => !there.has(id))) {
+				try {
+					await storePrompt(prompt);
+				} catch (error) {
+					showToast("Not all prompts were added: " + error.message);
+					break;
+				}
+			}
+			syncPrompts();
+		}, "Not now");
+	}
+
+	// The sign-in dialog, which also makes new accounts.
+	function openSignIn(message) {
+		creating = false;
+		showSignIn();
+		get("signInProblem").textContent = message ?? "";
+		get("signInProblem").hidden = !message;
+		if (!get("signIn").open) {
+			get("signIn").showModal();
+		}
+	}
+
+	function showSignIn() {
+		get("signInTitle").textContent = creating ? "Create account" : "Log in";
+		get("signInGo").textContent = creating ? "Create account" : "Log in";
+		get("signInSwitch").textContent = creating ? "I have an account" : "Create account";
+		get("againPart").hidden = !creating;
+		get("invitePart").hidden = !creating;
+		get("signInAgain").required = creating;
+		get("signInInvite").required = creating;
+		get("signInPassword").autocomplete = creating ? "new-password" : "current-password";
+		get("signInProblem").hidden = true;
+	}
+
+	async function signIn() {
+		const username = get("signInName").value.trim();
+		const password = get("signInPassword").value;
+		const problem = (text) => {
+			get("signInProblem").textContent = text;
+			get("signInProblem").hidden = false;
+		};
+		if (creating && [...password].length < SHORTEST_PASSWORD) {
+			return problem(`A password needs at least ${SHORTEST_PASSWORD} characters.`);
+		}
+		if (creating && password !== get("signInAgain").value) {
+			return problem("The two passwords aren't the same.");
+		}
+		get("signInGo").disabled = true;
+		const { body, error } = await askAccount(creating ? "/signup" : "/login", "POST",
+			creating ? { username, password, invite: get("signInInvite").value.trim() } : { username, password });
+		get("signInGo").disabled = false;
+		if (error) {
+			return problem(error);
+		}
+		localStorage.setItem(SAVED_SESSION, body.token);
+		localStorage.setItem(SAVED_ME, JSON.stringify(body.user));
+		for (const id of ["signInPassword", "signInAgain", "signInInvite"]) {
+			get(id).value = "";
+		}
+		get("signIn").close();
+		show();
+		loadUsage();
+		await syncPrompts();
+		offerPrompts();
+	}
+
+	async function logOut() {
+		await askAccount("/logout", "POST");
+		forget();
+		open(null);
+	}
+
+	// The account page. Its boxes are filled when it opens, so typing isn't undone.
+	function openAccount() {
+		const me = loadMe();
+		if (!me) {
+			return openSignIn();
+		}
+		get("email").value = me.email;
+		get("username").value = me.username;
+		get("passwordFields").hidden = true;
+		for (const id of ["currentPassword", "newPassword", "againPassword"]) {
+			get(id).value = "";
+		}
+		get("accountProblem").hidden = true;
+		accounts = null;
+		goTo("account");
+		if (me.admin) {
+			loadAccounts();
+		}
+	}
+
+	async function saveAccount() {
+		const problem = (text) => {
+			get("accountProblem").textContent = text;
+			get("accountProblem").hidden = false;
+		};
+		get("accountProblem").hidden = true;
+		const changing = !get("passwordFields").hidden && (get("currentPassword").value || get("newPassword").value);
+		if (changing) {
+			if ([...get("newPassword").value].length < SHORTEST_PASSWORD) {
+				return problem(`A password needs at least ${SHORTEST_PASSWORD} characters.`);
+			}
+			if (get("newPassword").value !== get("againPassword").value) {
+				return problem("The two new passwords aren't the same.");
+			}
+		}
+		const me = loadMe();
+		if (get("email").value.trim() !== me.email || get("username").value.trim().toLowerCase() !== me.username) {
+			const { body, error } = await askAccount("/me", "PUT", { email: get("email").value, username: get("username").value });
+			if (error) {
+				return problem(error);
+			}
+			localStorage.setItem(SAVED_ME, JSON.stringify(body.user));
+			get("username").value = body.user.username;
+		}
+		if (changing) {
+			const { error } = await askAccount("/me/password", "POST", { current: get("currentPassword").value, password: get("newPassword").value });
+			if (error) {
+				return problem(error);
+			}
+			get("passwordFields").hidden = true;
+			for (const id of ["currentPassword", "newPassword", "againPassword"]) {
+				get(id).value = "";
+			}
+		}
+		show();
+		showToast("Saved");
+	}
+
+	// For the admin account: every account and its key.
+	async function loadAccounts() {
+		const { body, error } = await askAccount("/admin/accounts");
+		accounts = error ? { error } : body.accounts;
+		showAccounts();
+	}
+
+	const KEY_NAMES = { own: "Its own keys", assigned: "A key made for it", free: "Free models only" };
+
+	function showAccounts() {
+		get("adminPart").hidden = !loadMe()?.admin;
+		get("adminProblem").textContent = accounts?.error ?? "";
+		get("adminProblem").hidden = !accounts?.error;
+		if (!Array.isArray(accounts)) {
+			get("accountList").replaceChildren();
+			return;
+		}
+		get("accountList").replaceChildren(...accounts.map((account) => {
+			const row = document.createElement("li");
+			const who = document.createElement("span");
+			who.append(element("b", "", account.username), element("small", "", account.email || "No email"));
+			const choice = document.createElement("select");
+			choice.className = "box";
+			choice.setAttribute("aria-label", "Key of " + account.username);
+			choice.append(...Object.entries(KEY_NAMES).map(([value, name]) => new Option(name, value)));
+			choice.value = account.keys;
+			const key = document.createElement("input");
+			key.className = "box";
+			key.type = "password";
+			key.autocomplete = "off";
+			key.setAttribute("aria-label", "OpenRouter key for " + account.username);
+			key.placeholder = account.hasAssignedKey ? "A key is assigned. Paste a new one to replace it" : "Paste the OpenRouter key you made for this account";
+			const showKey = () => key.hidden = choice.value !== "assigned";
+			choice.addEventListener("change", showKey);
+			showKey();
+			const keep = button("plain", "Save", async () => {
+				keep.disabled = true;
+				const { error } = await askAccount("/admin/accounts/" + account.id, "PUT", { keys: choice.value, assignedKey: key.value });
+				keep.disabled = false;
+				if (error) {
+					get("adminProblem").textContent = error;
+					get("adminProblem").hidden = false;
+					return;
+				}
+				showToast("Saved " + account.username);
+				loadAccounts();
+			});
+			row.append(who, choice, keep, key);
+			return row;
+		}));
 	}
 
 	function loadModels() {
@@ -931,8 +1311,9 @@
 		return chats === 1 ? "1 chat" : chats + " chats";
 	}
 
-	function confirm(question, yes, action) {
+	function confirm(question, yes, action, no = "Cancel") {
 		get("question").textContent = question;
+		get("cancel").textContent = no;
 		get("sure").textContent = yes;
 		get("sure").className = yes === "Delete" ? "delete" : "";
 		whenSure = action;
@@ -976,10 +1357,11 @@
 			speakers: "Voice model",
 			voices: "Voice",
 			modelPage: loadModels().find(({ id }) => id === detailsOf)?.name ?? "Model",
+			account: "Account",
 		}[screen];
 		get("setup").hidden = screen !== "chat" || Boolean(chat);
 		get("chat").hidden = screen !== "chat" || !chat;
-		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage", "promptlets", "promptlet"]) {
+		for (const name of ["usage", "models", "prompts", "edit", "settings", "speakers", "voices", "modelPage", "promptlets", "promptlet", "account"]) {
 			get(name).hidden = screen !== name;
 		}
 		const backTo = { speakers: "settings", voices: "settings", modelPage: "models", promptlet: "promptlets" }[screen];
@@ -996,6 +1378,15 @@
 		get("promptsToggle").setAttribute("aria-expanded", String(promptsOpen));
 		get("promptletCount").textContent = loadPromptlets().filter(({ on }) => on).length + " on";
 		get("openUsage").className = screen === "usage" ? "current" : "";
+		// An account on free models only has no usage to show.
+		get("openUsage").hidden = Boolean(usage?.free);
+		const me = loadMe();
+		get("accountButton").hidden = !me && !buildOpen;
+		get("accountButton").className = screen === "account" ? "current" : "";
+		get("avatar").textContent = me ? [...me.username][0].toUpperCase() : "?";
+		get("accountName").textContent = me ? me.username : "Log in";
+		get("accountButton").setAttribute("aria-label", me ? "Account: " + me.username : "Log in");
+		get("adminPart").hidden = !me?.admin;
 		showUsage();
 		showModels();
 		showPrompts();
@@ -1237,7 +1628,7 @@
 	}
 
 	function showUsage() {
-		const known = Boolean(usage && !usage.error);
+		const known = Boolean(usage && !usage.error && !usage.free);
 		const limited = known && usage.limit !== null;
 		// With a limit that resets, this is only what counts toward it now.
 		const used = limited ? usage.limit - usage.limit_remaining : usage?.usage;
@@ -1262,6 +1653,9 @@
 		if (get("usageButton").hidden) {
 			closePanel();
 		}
+		for (const part of [get("showBar").parentElement, get("scaleBar").parentElement, get("scaleNote")]) {
+			part.hidden = Boolean(usage?.free);
+		}
 		get("usageProblem").textContent = usage ? usage.error ?? "" : "";
 		get("usageProblem").hidden = !usage?.error;
 		for (const id of ["limit", "amounts", "utc"]) {
@@ -1285,21 +1679,14 @@
 	}
 
 	async function loadUsage() {
-		const password = localStorage.getItem(SAVED_PASSWORD);
-		if (!password) {
+		if (!signedIn()) {
 			usage = { error: "Log in to see the usage." };
-			showUsage();
+			show();
 			return;
 		}
-		try {
-			const reply = await fetch(WORKER + "/key", { headers: { "Authorization": "Bearer " + password } });
-			const body = await reply.json();
-			usage = reply.ok ? body
-				: { error: reply.status === 404 ? "The Worker can't show the usage yet. It needs the new worker.js." : body.worker };
-		} catch {
-			usage = { error: "The Worker didn't answer." };
-		}
-		showUsage();
+		const { body, error } = await askAccount("/key");
+		usage = error ? { error } : body;
+		show();
 	}
 
 	function showPrompts() {
@@ -1313,6 +1700,7 @@
 					showSaved();
 				}),
 				button("plain", "Edit", () => edit(prompt, prompt.text, "prompts")),
+				button("plain delete", "Delete", () => confirm(`Delete the prompt ${prompt.name}?`, "Delete", () => deletePrompt(prompt.id))),
 			);
 			card.append(element("h2", "", prompt.name), element("p", "", prompt.text), buttons);
 			return card;
@@ -1786,7 +2174,7 @@
 		try {
 			const reply = await fetch(WORKER + "/chat/completions", {
 				method: "POST",
-				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				headers: { ...authorization(), "Content-Type": "application/json" },
 				body: JSON.stringify({
 					model,
 					...(effort ? { reasoning: effort === "on" || effort === "off" ? { enabled: effort === "on" } : { effort } } : {}),
@@ -1801,8 +2189,8 @@
 			});
 			const body = await reply.json();
 			if (reply.status === 401) {
-				// The password was changed in the Worker, so the page asks for the login again.
-				localStorage.removeItem(SAVED_PASSWORD);
+				// The Worker no longer takes the session, so the page asks for the login again.
+				forget("Log in again.");
 			}
 			const choice = body.choices?.[0];
 			if (reply.ok && choice?.message) {
@@ -1865,12 +2253,12 @@
 	async function askWorker(path, data) {
 		try {
 			const reply = await fetch(WORKER + path, {
-				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), "Content-Type": "application/json" },
+				headers: { ...authorization(), "Content-Type": "application/json" },
 				...(data ? { method: "POST", body: JSON.stringify(data) } : {}),
 			});
 			const body = await reply.json();
 			if (reply.status === 401) {
-				localStorage.removeItem(SAVED_PASSWORD);
+				forget("Log in again.");
 			}
 			return reply.ok ? { body }
 				: { error: reply.status === 404 ? "The Worker can't edit Müllbot yet. It needs the new worker.js." : body.worker };
@@ -2218,7 +2606,7 @@
 
 	// The bottom of the chat: the message box, the voice bar or the login.
 	function showForm() {
-		const loggedIn = Boolean(localStorage.getItem(SAVED_PASSWORD));
+		const loggedIn = signedIn();
 		const bar = Boolean(get("voiceText").textContent);
 		const empty = !get("message").value.trim() && !quoting && !attaching;
 		get("voice").hidden = !bar;
@@ -2563,7 +2951,7 @@
 		try {
 			reply = await fetch(WORKER + path, {
 				method: "POST",
-				headers: { "Authorization": "Bearer " + localStorage.getItem(SAVED_PASSWORD), ...headers },
+				headers: { ...authorization(), ...headers },
 				body,
 				signal,
 			});
@@ -2576,7 +2964,7 @@
 		}
 		const answer = await reply.json().catch(() => null);
 		if (reply.status === 401) {
-			localStorage.removeItem(SAVED_PASSWORD);
+			forget("Log in again.");
 		}
 		throw new Error(reply.status === 404 && answer?.worker ? "The Worker can't do speech yet. It needs the new worker.js."
 			: answer?.worker || answer?.error?.message || `The speech request failed (status ${reply.status}).`);
@@ -3073,7 +3461,28 @@
 		}
 		showModels();
 	});
-	get("login").firstChild.href = WORKER;
+	get("loginLink").addEventListener("click", () => openSignIn());
+	get("accountButton").addEventListener("click", openAccount);
+	get("signInSwitch").addEventListener("click", () => {
+		creating = !creating;
+		showSignIn();
+	});
+	get("signInCancel").addEventListener("click", () => get("signIn").close());
+	get("signInForm").addEventListener("submit", (event) => {
+		event.preventDefault();
+		signIn();
+	});
+	get("accountForm").addEventListener("submit", (event) => {
+		event.preventDefault();
+		saveAccount();
+	});
+	get("changePassword").addEventListener("click", () => {
+		get("passwordFields").hidden = !get("passwordFields").hidden;
+		if (!get("passwordFields").hidden) {
+			get("currentPassword").focus();
+		}
+	});
+	get("logOut").addEventListener("click", logOut);
 	get("openModels").addEventListener("click", () => {
 		get("search").value = "";
 		goTo("models");
@@ -3081,7 +3490,10 @@
 	});
 	get("search").addEventListener("input", showFound);
 	get("modelsFailed").lastChild.addEventListener("click", loadAllModels);
-	get("openPrompts").addEventListener("click", () => goTo("prompts"));
+	get("openPrompts").addEventListener("click", () => {
+		goTo("prompts");
+		syncPrompts();
+	});
 	get("promptsToggle").addEventListener("click", () => {
 		promptsOpen = !promptsOpen;
 		show();
@@ -3163,7 +3575,7 @@
 	get("prompt").addEventListener("input", showSaved);
 	get("keep").addEventListener("click", () => edit(null, get("prompt").value.trim(), "chat"));
 	get("back").addEventListener("click", () => goTo(cameFrom));
-	get("edit").addEventListener("submit", (event) => {
+	get("edit").addEventListener("submit", async (event) => {
 		event.preventDefault();
 		const name = get("name").value.trim();
 		const text = get("text").value.trim();
@@ -3172,14 +3584,7 @@
 			if (!name || !text) {
 				throw new Error("Fill in the name and the system prompt.");
 			}
-			const prompts = loadPrompts();
-			const old = prompts.find((prompt) => prompt.id === editing);
-			if (old) {
-				Object.assign(old, { name, text });
-			} else {
-				prompts.push({ id: crypto.randomUUID(), name, text });
-			}
-			localStorage.setItem(SAVED_PROMPTS, JSON.stringify(prompts));
+			await storePrompt({ id: editing ?? crypto.randomUUID(), name, text });
 		} catch (error) {
 			get("editProblem").textContent = error instanceof DOMException ? "This browser has no room left to save the prompt." : error.message;
 			get("editProblem").hidden = false;
@@ -3195,7 +3600,10 @@
 		closeSidebar();
 		showList(load());
 	});
-	get("new").addEventListener("click", () => open(null));
+	get("new").addEventListener("click", () => {
+		open(null);
+		syncPrompts();
+	});
 	get("failed").lastChild.addEventListener("click", () => {
 		if (checkTokens()) {
 			ask(current);
@@ -3494,6 +3902,7 @@
 
 	open(null);
 	loadUsage();
+	loadAccount().then(syncPrompts);
 	loadAllModels();
 </script>
 </html>
